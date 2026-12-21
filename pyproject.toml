@@ -34,7 +34,7 @@ Issues = "https://github.com/AUTO-MAS-Project/auto-mas-plugin-script-maafw/issue
 where = ["src"]
 
 [tool.setuptools.package-data]
-maafw_adapter = ["py.typed", "services.json", "ui/*", "ui/**/*", "i18n/*.json", "auto_mas_icon.png", "issue-report.json"]
+maafw_adapter = ["py.typed", "api.pyi", "services.json", "ui/*", "ui/**/*", "i18n/*.json", "auto_mas_icon.png", "issue-report.json"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

@@ -98,10 +98,7 @@ from maafw_interface.host.services import (
     runtime_check_request,
     update_request,
 )
-from maafw_interface.host.signal_notice import (
-    MaaFWSignalTracker,
-    push_signal_notices,
-)
+from maafw_interface.host.signal_notice import MaaFWSignalTracker
 from maafw_interface.host.telemetry_project import record_project_run
 from maafw_interface.native.layout import view_dir
 from maafw_interface.runner.models import SERVER_MAINTENANCE
@@ -162,7 +159,6 @@ class MaaFWEmbeddedManager(ProjectExpander):
         super().__init__(script, config, device=device)
         self.check_result = "-"
         self._writes = []
-        self.user_config = config.users
         self._account_admitted = False
         self._report_finalized = False
         # 各账号跑完攒下的失败截图（带账号名称的标签, 路径），最后随「代理结果」发出。
@@ -175,7 +171,7 @@ class MaaFWEmbeddedManager(ProjectExpander):
         # 各账号在「代理结果」里的那一行（账号 id → 结果），没有的沿用通用的账号结果
         self._user_report_lines: dict[str, str] = {}
         # 本轮项目信号（停服维护 / 需要更新客户端）的账，各账号的 AutoProxy 共用一份：
-        # 同一资源已确认维护时后续账号直接跳过；收尾时按「信号 + 资源」各发一条通知。
+        # 同一资源已确认维护时后续账号直接跳过；脚本收尾时按「信号 + 资源」汇总全局通知。
         self.signal_tracker = MaaFWSignalTracker()
         # 项目更新的日志行（已带时间戳）；运行前更新的会并入第一位用户的日志。
         self.project_update_logs: list[str] = []
@@ -672,27 +668,3 @@ class MaaFWEmbeddedManager(ProjectExpander):
             await self.send_notice(
                 level="error", message=f"推送 MFW 代理结果时出现异常: {exc}"
             )
-
-    async def _push_signal_notices(self) -> None:
-        """本轮撞上的停服维护 / 需要更新客户端，每个「信号 + 资源」发一条通知。"""
-
-        if not self.signal_tracker.records():
-            return
-        user_config = self.user_config
-
-        def user_config_for(user_id: str) -> Any | None:
-            if user_config is None:
-                return None
-            try:
-                return user_config[uuid.UUID(user_id)]
-            except (KeyError, ValueError):
-                return None
-
-        try:
-            await push_signal_notices(
-                self.signal_tracker,
-                script_name=self.script_info.name or "空白",
-                user_config_for=user_config_for,
-            )
-        except Exception as exc:  # noqa: BLE001
-            logger.opt(exception=True).warning(f"推送 MFW 信号通知时出现异常: {exc}")

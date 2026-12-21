@@ -1092,13 +1092,6 @@ class MaaFWPluginAutoProxyTask(AccountWorker):
             # pretask_failed（判定按它不加前缀、记运行前设置失败）、run_failed、提供方没了
             raise reply.failure()
 
-    async def _terminate_runner_process(self) -> None:
-        """停止时结束正在跑的 worker（运行服务 ``plan_stop``；没有在跑的就什么都不做）。"""
-
-        operation = self._plan_op
-        if operation is not None:
-            operation.stop()
-
     def _period_limits(self) -> MaaFWPeriodLimits:
         run = self.script_config.Run
         return period_limits(
@@ -1313,8 +1306,8 @@ class MaaFWPluginAutoProxyTask(AccountWorker):
         """worker 回报了信号节点命中：记账、写日志状态。
 
         不发任务页提示（TASK_NOTICE 会在前端弹通知框并响提示音）：界面上只有 runner
-        那行日志，正式通知由管理器收尾时按「信号 + 资源」各发一条（同一资源可能有
-        多位用户）。证据图只进那条通知，不当失败截图进统计信息与汇总。
+        那行日志。账号释放前发个人通知，脚本收尾按「信号 + 资源」汇总全局通知。
+        证据图只进信号通知，不当失败截图进统计信息与代理结果。
         """
 
         facts = signal_attempt_facts(

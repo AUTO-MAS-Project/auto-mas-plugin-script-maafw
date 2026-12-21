@@ -40,7 +40,6 @@ from maafw_interface.host.config_signals import (
 from maafw_interface.host.owner_entry import (
     ConfigOwner,
     OwnerServiceMixin,
-    owner_provides,
     owner_service_prefix,
 )
 from pydantic import ValidationError
@@ -104,7 +103,15 @@ class Plugin(OwnerServiceMixin, ScriptAdapterPlugin):
         "maafw.job.v2.close",
     )
     provides_services = {
-        **owner_provides(OWNER_NAME),
+        "maafw.owner.maafw_adapter.v1.list": "owner_list",
+        "maafw.owner.maafw_adapter.v1.read": "owner_read",
+        "maafw.owner.maafw_adapter.v1.check_source_path": "owner_check_source_path",
+        "maafw.owner.maafw_adapter.v1.plan_rules": "owner_plan_rules",
+        "maafw.owner.maafw_adapter.v1.project_mismatch": "owner_project_mismatch",
+        "maafw.owner.maafw_adapter.v1.lock": "owner_lock",
+        "maafw.owner.maafw_adapter.v1.unlock": "owner_unlock",
+        "maafw.owner.maafw_adapter.v1.write": "owner_write",
+        "maafw.owner.maafw_adapter.v1.project_ready": "owner_project_ready",
         "maafw.project.v1.detect_path": "detect_path",
     }
     owner_entry = OWNER
@@ -145,6 +152,36 @@ class Plugin(OwnerServiceMixin, ScriptAdapterPlugin):
             }
         data = await to_thread(_detect_project, payload.path)
         return {"ok": True, **data.model_dump(mode="json")}
+
+    # 契约生成器只解析当前包的签名，实际处理统一由公共库负责。
+    def owner_list(self, request: Mapping[str, Any] | None = None) -> dict[str, Any]:
+        return super().owner_list(request)
+
+    def owner_read(self, request: Mapping[str, Any]) -> dict[str, Any]:
+        return super().owner_read(request)
+
+    def owner_check_source_path(self, request: Mapping[str, Any]) -> dict[str, Any]:
+        return super().owner_check_source_path(request)
+
+    def owner_plan_rules(
+        self, request: Mapping[str, Any] | None = None
+    ) -> dict[str, Any]:
+        return super().owner_plan_rules(request)
+
+    def owner_project_mismatch(self, request: Mapping[str, Any]) -> dict[str, Any]:
+        return super().owner_project_mismatch(request)
+
+    async def owner_lock(self, request: Mapping[str, Any]) -> dict[str, Any]:
+        return await super().owner_lock(request)
+
+    async def owner_unlock(self, request: Mapping[str, Any]) -> dict[str, Any]:
+        return await super().owner_unlock(request)
+
+    async def owner_write(self, request: Mapping[str, Any]) -> dict[str, Any]:
+        return await super().owner_write(request)
+
+    async def owner_project_ready(self, request: Mapping[str, Any]) -> dict[str, Any]:
+        return await super().owner_project_ready(request)
 
     async def pre_enable(self):
         refs = {
