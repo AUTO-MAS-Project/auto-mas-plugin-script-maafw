@@ -1,0 +1,133 @@
+{
+  "schema": "auto-mas.plugin-services/v1",
+  "provider": {
+    "id": "maafw_adapter",
+    "package": "maafw_adapter",
+    "import": "maafw_adapter",
+    "class": "Plugin",
+    "module": "maafw_adapter.plugin"
+  },
+  "services": [
+    {
+      "service": "maafw.owner.maafw_adapter.v1.check_source_path",
+      "method": "owner_check_source_path",
+      "protocol": "MaafwOwnerMaafwAdapterV1CheckSourcePathCall",
+      "async": false,
+      "overload": false,
+      "signature": [
+        "def __call__(self, request: Mapping[str, Any]) -> dict[str, Any]: ..."
+      ],
+      "line": 163,
+      "doc": ""
+    },
+    {
+      "service": "maafw.owner.maafw_adapter.v1.list",
+      "method": "owner_list",
+      "protocol": "MaafwOwnerMaafwAdapterV1ListCall",
+      "async": false,
+      "overload": false,
+      "signature": [
+        "def __call__(self, request: Mapping[str, Any] | None = None) -> dict[str, Any]: ..."
+      ],
+      "line": 157,
+      "doc": ""
+    },
+    {
+      "service": "maafw.owner.maafw_adapter.v1.lock",
+      "method": "owner_lock",
+      "protocol": "MaafwOwnerMaafwAdapterV1LockCall",
+      "async": true,
+      "overload": false,
+      "signature": [
+        "async def __call__(self, request: Mapping[str, Any]) -> dict[str, Any]: ..."
+      ],
+      "line": 174,
+      "doc": ""
+    },
+    {
+      "service": "maafw.owner.maafw_adapter.v1.plan_rules",
+      "method": "owner_plan_rules",
+      "protocol": "MaafwOwnerMaafwAdapterV1PlanRulesCall",
+      "async": false,
+      "overload": false,
+      "signature": [
+        "def __call__(self, request: Mapping[str, Any] | None = None) -> dict[str, Any]: ..."
+      ],
+      "line": 166,
+      "doc": ""
+    },
+    {
+      "service": "maafw.owner.maafw_adapter.v1.project_mismatch",
+      "method": "owner_project_mismatch",
+      "protocol": "MaafwOwnerMaafwAdapterV1ProjectMismatchCall",
+      "async": false,
+      "overload": false,
+      "signature": [
+        "def __call__(self, request: Mapping[str, Any]) -> dict[str, Any]: ..."
+      ],
+      "line": 171,
+      "doc": ""
+    },
+    {
+      "service": "maafw.owner.maafw_adapter.v1.project_ready",
+      "method": "owner_project_ready",
+      "protocol": "MaafwOwnerMaafwAdapterV1ProjectReadyCall",
+      "async": true,
+      "overload": false,
+      "signature": [
+        "async def __call__(self, request: Mapping[str, Any]) -> dict[str, Any]: ..."
+      ],
+      "line": 183,
+      "doc": ""
+    },
+    {
+      "service": "maafw.owner.maafw_adapter.v1.read",
+      "method": "owner_read",
+      "protocol": "MaafwOwnerMaafwAdapterV1ReadCall",
+      "async": false,
+      "overload": false,
+      "signature": [
+        "def __call__(self, request: Mapping[str, Any]) -> dict[str, Any]: ..."
+      ],
+      "line": 160,
+      "doc": ""
+    },
+    {
+      "service": "maafw.owner.maafw_adapter.v1.unlock",
+      "method": "owner_unlock",
+      "protocol": "MaafwOwnerMaafwAdapterV1UnlockCall",
+      "async": true,
+      "overload": false,
+      "signature": [
+        "async def __call__(self, request: Mapping[str, Any]) -> dict[str, Any]: ..."
+      ],
+      "line": 177,
+      "doc": ""
+    },
+    {
+      "service": "maafw.owner.maafw_adapter.v1.write",
+      "method": "owner_write",
+      "protocol": "MaafwOwnerMaafwAdapterV1WriteCall",
+      "async": true,
+      "overload": false,
+      "signature": [
+        "async def __call__(self, request: Mapping[str, Any]) -> dict[str, Any]: ..."
+      ],
+      "line": 180,
+      "doc": ""
+    },
+    {
+      "service": "maafw.project.v1.detect_path",
+      "method": "detect_path",
+      "protocol": "MaafwProjectV1DetectPathCall",
+      "async": true,
+      "overload": false,
+      "signature": [
+        "async def __call__(self, request: Mapping[str, Any] | None = None) -> dict[str, Any]: ..."
+      ],
+      "line": 133,
+      "doc": "按目录探测项目，探测结果字段与旧 HTTP 端点的 data 一致。"
+    }
+  ],
+  "warnings": []
+}
