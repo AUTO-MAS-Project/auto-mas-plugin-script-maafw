@@ -39,6 +39,7 @@ from typing import Annotated, ClassVar, Literal, Self
 from auto_mas_core import (
     Plugin,
     ScriptEntry,
+    TagItem,
     UserEntry,
     config_manager,
 )
@@ -72,7 +73,9 @@ from auto_mas_core.host.models_config_shared import (
     none_as,
 )
 from maafw_interface.host.account_tags import account_tags
-from pydantic import Field
+from pydantic import Field, TypeAdapter
+
+_ACCOUNT_TAGS = TypeAdapter(list[TagItem])
 
 # 配置分组 ``Info`` / ``Notify`` 与 SDK 基类上同名的嵌套类重名（基类的字段是小写的 ``info``、
 # ``notify``），pydantic 每次建类都报「shadows an attribute in parent」。分组名就是落盘和接口里的键，
@@ -187,10 +190,27 @@ class MaaFWUserConfig(UserEntry):
     related_config: ClassVar = {}
 
     class Metadata(UserEntry.Info):
+        id: Annotated[Virtual[str], ui(secret=True)] = None
+        password: Annotated[Virtual[str], ui(secret=True)] = None
         name: Virtual[str] = None  # pyright: ignore[reportIncompatibleVariableOverride]
         enabled: Virtual[bool] = None  # pyright: ignore[reportIncompatibleVariableOverride]
 
     info: Metadata = Field(default_factory=Metadata)  # pyright: ignore[reportIncompatibleVariableOverride]
+
+    @virtual_field("info.tags")
+    def compute_tags(self) -> list[TagItem]:
+        try:
+            return _ACCOUNT_TAGS.validate_json(self.getTags())
+        except Exception as exc:
+            return [TagItem(text=str(exc), color="red")]
+
+    @virtual_field("info.id")
+    def plugin_id(self) -> str:
+        return self.Info.Id
+
+    @virtual_field("info.password")
+    def plugin_password(self) -> str:
+        return self.Info.Password
 
     @virtual_field("info.name")
     def plugin_name(self):
@@ -528,6 +548,7 @@ class MaaFWConfig(ScriptEntry):
     users: ConfigCollection[MaaFWUserConfig] = collection(MaaFWUserConfig)
 
     class Metadata(ScriptEntry.Info):
+        project_label: Virtual[str] = None
         name: Virtual[str] = None  # pyright: ignore[reportIncompatibleVariableOverride]
 
     info: Metadata = Field(default_factory=Metadata)  # pyright: ignore[reportIncompatibleVariableOverride]
@@ -536,6 +557,10 @@ class MaaFWConfig(ScriptEntry):
     def plugin_name(self):
         """向宿主提供已有托管名称。"""
         return self.Info.Name
+
+    @virtual_field("info.project_label")
+    def plugin_project_label(self) -> str:
+        return self.Info.ProjectLabel
 
     @classmethod
     def normalize_payload(cls, data):
