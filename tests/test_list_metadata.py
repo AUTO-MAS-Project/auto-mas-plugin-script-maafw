@@ -1,9 +1,9 @@
 import json
 
 import pytest
-from app.config.fields.exposure import is_secret_field
 from app.core import Config
 from auto_mas_core import TagItem
+from auto_mas_core.host.config import ui
 from test_ui import mount_frontend
 
 from maafw_adapter.config import MaaFWUserConfig
@@ -34,7 +34,7 @@ async def test_list_metadata_preserves_legacy_fields(monkeypatch):
     ]
     assert (info["id"], info["password"]) == ("login", "secret")
     for field in ("id", "password"):
-        assert is_secret_field(type(user.info).model_fields[field])
+        assert ui(secret=True) in type(user.info).model_fields[field].metadata
     stored = await user.to_dict()
     assert {"id", "password", "tags"}.isdisjoint(stored["info"])
     assert stored["Info"]["Id"] != "login"
