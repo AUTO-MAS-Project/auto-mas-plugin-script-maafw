@@ -4,7 +4,7 @@ import { selectPopup } from '../../shared/popup'
 import { provideOperationFeedback } from '../../shared/operationFeedback'
 import { panelTranslator } from '../../shared/translatePanel'
 import { requestEditor } from '../../shared/requestEditor'
-import { requireSaved } from '../../shared/requireSaved'
+import { useRequireSaved } from '../../shared/requireSaved'
 import { computed, onMounted, ref, shallowRef } from 'vue'
 import {
   FolderOpenOutlined,
@@ -35,6 +35,7 @@ type Context = {
 const props = defineProps<{ panel: PluginPanelContext }>()
 const { panel } = props
 const t = panelTranslator(panel)
+const requireSaved = useRequireSaved(t)
 const { error, disabled, working, run } = provideOperationFeedback(
   () => panel.locked.value || panel.busy.value,
   message => panel.notify('error', message)

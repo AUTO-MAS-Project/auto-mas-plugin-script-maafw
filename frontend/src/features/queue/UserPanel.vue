@@ -5,7 +5,7 @@ import { dropdownPopup } from '../../shared/popup'
 import { provideOperationFeedback } from '../../shared/operationFeedback'
 import { panelTranslator } from '../../shared/translatePanel'
 import { requestEditor } from '../../shared/requestEditor'
-import { requireSaved } from '../../shared/requireSaved'
+import { useRequireSaved } from '../../shared/requireSaved'
 import { computed, onMounted, onUnmounted, provide, ref, shallowRef, watch } from 'vue'
 import draggable from 'vuedraggable'
 import { HistoryOutlined, PlusOutlined } from '@ant-design/icons-vue'
@@ -86,6 +86,7 @@ const { panel } = props
 provide(queuePanelKey, panel)
 const { assetUrl, clearAssets } = provideMaaFWAssets(panel)
 const t = panelTranslator(panel)
+const requireSaved = useRequireSaved(t)
 const { disabled, error, run } = provideOperationFeedback(
   () => panel.locked.value || panel.busy.value,
   message => panel.notify('error', message)

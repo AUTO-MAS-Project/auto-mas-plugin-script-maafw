@@ -1,4 +1,5 @@
 {
+  "plugins.maafw_adapter.panel.saveFailed": "保存に失敗しました。",
   "plugins.maafw_adapter.panel.unsupportedController": "プロジェクトの標準画面を使用してください",
   "plugins.maafw_adapter.panel.checkboxMin": "{count} 個以上選択してください",
   "plugins.maafw_adapter.panel.checkboxMax": "{count} 個以下にしてください",
