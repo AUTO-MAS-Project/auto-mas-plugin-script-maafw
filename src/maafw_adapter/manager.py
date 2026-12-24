@@ -55,7 +55,7 @@ from auto_mas_core.host.models_notification_report import (
     TaskResultData,
     TaskResultReport,
 )
-from auto_mas_core.host.models_task import UserItem
+from auto_mas_core.host.models_task import TaskTriggerReason, UserItem
 from auto_mas_core.host.task_run_flow import point
 from auto_mas_core.host.utils import TASK_MODE_ZH, get_logger
 from maafw_interface.host.backup_archive import (
@@ -593,6 +593,37 @@ class MaaFWEmbeddedManager(ProjectExpander):
                 waiting_users=waiting_users,
             )
 
+    async def finish(self) -> None:
+        await super().finish()
+        # 定时托管因项目占用而未进入账号派发：按原代理结果策略报告本轮实际可运行但未执行的账号。
+        if (
+            self.check_result not in _BENIGN_SKIPS
+            or self.task_info.info.trigger != TaskTriggerReason.TIMED
+            or self.stopped_manually
+            or self._report_finalized
+        ):
+            return
+        skipped = [
+            user
+            for user in self.script_info.user_list
+            if user.status == "跳过"
+            and (entry := self.resolve_user(user)) is not None
+            and self.can_run_user(entry)
+            and not self.limit_reached(entry)
+        ]
+        if not skipped:
+            return
+        self._report_finalized = True
+        self._user_report_lines.update(
+            {user.user_id: f"跳过：{self.check_result}" for user in skipped}
+        )
+        await self._push_proxy_report(
+            error_users=[],
+            completed_users=[],
+            maintenance_users=[],
+            skipped_users=skipped,
+        )
+
     async def _push_proxy_report(
         self,
         *,
@@ -600,8 +631,9 @@ class MaaFWEmbeddedManager(ProjectExpander):
         completed_users: list[UserItem],
         maintenance_users: list[UserItem],
         waiting_users: list[UserItem] | None = None,
+        skipped_users: list[UserItem] | None = None,
     ) -> None:
-        """推送本轮的「代理结果」汇总。``waiting_users``：手动停止时还没轮到的用户。"""
+        """推送本轮的「代理结果」汇总。等待账号及定时预检跳过的可运行账号均未执行。"""
 
         # 跑完了但队列里有失效任务的账号：状态照常是完成，汇总里算未完成，
         # 这样「仅失败时」推送也会发出来，用户能看到要去处理
@@ -620,7 +652,11 @@ class MaaFWEmbeddedManager(ProjectExpander):
         results_text = user_results_text(
             [
                 (user.user_id, user.name, user.result)
-                for user in self.script_info.user_list
+                for user in (
+                    skipped_users
+                    if skipped_users is not None
+                    else self.script_info.user_list
+                )
             ],
             self._user_report_lines,
             self.script_info.result,
@@ -638,6 +674,7 @@ class MaaFWEmbeddedManager(ProjectExpander):
                     + len(maintenance_users)
                     + len(attention_users)
                     + len(waiting_users or [])
+                    + len(skipped_users or [])
                 ),
                 results_text=results_text,
                 incident_lines=self._run_incident_notices,
