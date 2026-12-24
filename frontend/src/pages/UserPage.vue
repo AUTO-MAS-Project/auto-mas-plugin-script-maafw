@@ -15,14 +15,10 @@ const props = defineProps<{ panel: PluginPanelContext }>()
 const panel = usePanel(props.panel)
 const t = panelTranslator(panel)
 const extraFields = computed<BasicInfoExtraField[]>(() => {
-  const localRecordField = {
-    placeholder: t('localNoteOnly'),
-    hint: '',
-    grid: { xs: 24, md: 8 },
-  }
+  const localRecordField = { placeholder: t('localNoteOnly'), grid: { xs: 24, md: 8 } }
   return [
-    { ...localRecordField, field: 'Id', type: 'text', label: t('accountLabel') },
-    { ...localRecordField, field: 'Password', type: 'password' },
+    { ...localRecordField, field: 'id', type: 'text' },
+    { ...localRecordField, field: 'password', type: 'password' },
   ]
 })
 </script>

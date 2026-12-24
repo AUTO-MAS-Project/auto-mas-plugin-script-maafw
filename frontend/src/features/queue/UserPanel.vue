@@ -750,7 +750,11 @@ function applyImportedSnapshot(value: MaaFWTaskSnapshot, maskedGlobalInputs: Rec
           />
         </a-spin>
       </div>
-      <NoData v-else-if="!preview" class="task-empty" :description="t('projectRequired')" />
+      <NoData v-else-if="!preview" class="task-empty" :description="t('projectRequired')">
+        <a-button v-if="panel.openScriptSettings" @click="panel.openScriptSettings()">
+          {{ t('openScriptSettings') }}
+        </a-button>
+      </NoData>
 
       <a-row v-else :gutter="24" class="task-editor-layout">
         <a-col :xs="24" :lg="9" class="task-list-column">

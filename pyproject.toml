@@ -19,7 +19,7 @@ keywords = [
 # 原生面板使用 beta.2 宿主注入的 usePanel。
 dependencies = [
   "auto-mas-core==5.10.0b2.dev6",
-  "auto-mas-maafw-interface==0.5.0",
+  "auto-mas-maafw-interface==0.5.1",
   "auto-mas-maafw-project-update==0.6.0",
 ]
 

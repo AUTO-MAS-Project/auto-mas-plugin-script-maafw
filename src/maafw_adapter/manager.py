@@ -252,6 +252,9 @@ class MaaFWEmbeddedManager(ProjectExpander):
         assert self._project_lease is not None
         return "Pass"
 
+    def can_run_user(self, entry):
+        return super().can_run_user(entry) and entry.info.remained_day != 0
+
     def limit_reached(self, owner):
         return proxy_times_used_up(owner, self.script_config, proxy_today())
 
