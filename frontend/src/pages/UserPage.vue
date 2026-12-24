@@ -1,7 +1,13 @@
 <script setup lang="ts">
 import { usePanel, type PluginPanelContext } from '@auto-mas/host'
 import { computed } from 'vue'
-import { type BasicInfoExtraField, BasicInfoBlock, NotifyBlock, ScriptHooksBlock } from '@auto-mas/blocks'
+import {
+  type BasicInfoExtraField,
+  BasicInfoBlock,
+  GameBindingBlock,
+  NotifyBlock,
+  ScriptHooksBlock,
+} from '@auto-mas/blocks'
 import UserPanel from '../features/queue/UserPanel.vue'
 import { panelTranslator } from '../shared/translatePanel'
 
@@ -23,6 +29,7 @@ const extraFields = computed<BasicInfoExtraField[]>(() => {
 
 <template>
   <div class="maafw-page">
+    <GameBindingBlock :panel="panel" />
     <BasicInfoBlock :panel="panel" :extra-fields="extraFields">
       <a-alert type="info" show-icon :message="t('accountRecordHint')" />
     </BasicInfoBlock>

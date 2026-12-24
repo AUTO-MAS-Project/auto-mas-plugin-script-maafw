@@ -69,3 +69,47 @@ export const describeMaaFWMissingTaskSettings = (
     }
   })
 }
+
+// 「见过哪些任务」只是提示用的本机状态，按托管存在 localStorage，不进配置；键名沿用正式版，旧记录继续有效
+const seenStorageKey = (scriptId: string) => `maafw-seen-tasks:${scriptId}`
+
+const readSeen = (scriptId: string): Set<string> | null => {
+  try {
+    const raw = localStorage.getItem(seenStorageKey(scriptId))
+    if (raw === null) return null
+    const parsed = JSON.parse(raw)
+    return new Set(Array.isArray(parsed) ? parsed.filter(item => typeof item === 'string') : [])
+  } catch {
+    return null
+  }
+}
+
+const writeSeen = (scriptId: string, names: Iterable<string>) => {
+  try {
+    localStorage.setItem(seenStorageKey(scriptId), JSON.stringify([...new Set(names)]))
+  } catch {
+    // 本机存不下只是少个提示
+  }
+}
+
+/**
+ * 当前 interface 里用户没见过的任务名。第一次打开这个脚本时把现有任务全记成见过，
+ * 刚导入的项目不会满屏 NEW。
+ */
+export const resolveMaaFWNewTaskNames = (scriptId: string, taskNames: readonly string[]) => {
+  if (!scriptId) return new Set<string>()
+  const seen = readSeen(scriptId)
+  if (seen === null) {
+    writeSeen(scriptId, taskNames)
+    return new Set<string>()
+  }
+  return new Set(taskNames.filter(name => !seen.has(name)))
+}
+
+/** 把任务记成见过（NEW 在「添加任务」里露了面时调用） */
+export const markMaaFWTasksSeen = (scriptId: string, taskNames: readonly string[]) => {
+  if (!scriptId || taskNames.length === 0) return
+  const seen = readSeen(scriptId) ?? new Set<string>()
+  const unseen = taskNames.filter(name => !seen.has(name))
+  if (unseen.length > 0) writeSeen(scriptId, [...seen, ...unseen])
+}

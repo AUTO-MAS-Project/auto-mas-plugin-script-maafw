@@ -1,0 +1,125 @@
+import assert from 'node:assert/strict'
+import { registerHooks } from 'node:module'
+import { readdirSync, readFileSync } from 'node:fs'
+import test from 'node:test'
+
+// 源码按打包器的写法引入，不带扩展名
+const src = new URL('../src/', import.meta.url).href
+registerHooks({
+  resolve: (specifier, context, next) =>
+    next(
+      specifier.startsWith('.') && context.parentURL?.startsWith(src)
+        ? `${specifier}.ts`
+        : specifier,
+      context
+    ),
+})
+
+const { optionDraftKey, retainDraftsForUnchangedFields } = await import(
+  '../src/features/queue/optionDrafts.ts'
+)
+const { findMaaFWCheckboxCountViolations } = await import(
+  '../src/features/queue/maafwOptionValues.ts'
+)
+const { buildMaaFWQueueReplacement, countMaaFWQueueReplacementImports, describeMaaFWQueueSource } =
+  await import('../src/features/queue/maafwQueueSource.ts')
+const { markMaaFWTasksSeen, resolveMaaFWNewTaskNames } = await import(
+  '../src/features/queue/maafwTaskChanges.ts'
+)
+
+test('别处保存后，只丢掉已存值变了的字段的草稿', () => {
+  const kept = optionDraftKey('账号', '等级')
+  const dropped = optionDraftKey('账号', '名字')
+  const drafts = { [kept]: 'abc', [dropped]: '新名字' }
+  assert.deepEqual(
+    retainDraftsForUnchangedFields(
+      drafts,
+      { 账号: { 等级: '1', 名字: '旧' }, 模式: 'a' },
+      { 账号: { 等级: '1', 名字: '新名字' }, 模式: 'b' }
+    ),
+    { [kept]: 'abc' }
+  )
+  assert.deepEqual(retainDraftsForUnchangedFields(drafts, {}, {}), drafts)
+})
+
+const option = (name, fields) => ({
+  name,
+  type: 'select',
+  controller: [],
+  resource: [],
+  cases: [],
+  inputs: [],
+  ...fields,
+})
+
+test('子选项里的勾选数不合规也算，没展开的不算', () => {
+  const options = [
+    option('外层', {
+      cases: [
+        { name: '开', option: ['内层'] },
+        { name: '关', option: [] },
+      ],
+    }),
+    option('内层', { type: 'checkbox', minCount: 2, cases: [{ name: 'A', option: [] }, { name: 'B', option: [] }] }),
+  ]
+  const map = new Map(options.map(item => [item.name, item]))
+  const find = values =>
+    findMaaFWCheckboxCountViolations(['外层'], map, values, {
+      controllerName: 'c',
+      resourceName: 'r',
+    }).map(item => item.name)
+  assert.deepEqual(find({ 外层: '开', 内层: ['A'] }), ['内层'])
+  assert.deepEqual(find({ 外层: '开', 内层: ['A', 'B'] }), [])
+  assert.deepEqual(find({ 外层: '关', 内层: ['A'] }), [])
+})
+
+test('前置任务能从来源带过来；已有同一个时留自己的，不计入导入数', () => {
+  const pre = { name: 'pre', entry: 'MXU_PRETASK' }
+  const daily = { name: 'daily', entry: 'Daily' }
+  const tasks = new Map([pre, daily].map(task => [task.name, task]))
+  const source = describeMaaFWQueueSource(
+    {
+      taskOrder: ['pre', 'daily', 'gone'],
+      taskChecked: { pre: true, daily: true, gone: true },
+      taskOptions: { pre: { 开关: '来源' } },
+    },
+    {
+      taskByName: tasks,
+      availableTaskByName: tasks,
+      isManagedTask: () => false,
+      passwordFields: new Map(),
+      displayName: task => task.name,
+    }
+  )
+  assert.equal(source.invalidCount, 1)
+  const isPretask = id => id === 'pre'
+  const empty = { taskOrder: [], taskChecked: {}, taskOptions: {} }
+  const own = { taskOrder: ['pre'], taskChecked: { pre: true }, taskOptions: { pre: { 开关: '自己' } } }
+  assert.equal(countMaaFWQueueReplacementImports(source, empty, isPretask), 2)
+  assert.equal(countMaaFWQueueReplacementImports(source, own, isPretask), 1)
+  const next = buildMaaFWQueueReplacement(source, own, isPretask, new Map())
+  assert.deepEqual(next.taskOrder, ['pre', 'daily'])
+  assert.deepEqual(next.taskOptions.pre, { 开关: '自己' })
+})
+
+test('第一次打开不标新任务，之后只标没见过的，键名沿用正式版', () => {
+  const store = new Map()
+  globalThis.localStorage = {
+    getItem: key => store.get(key) ?? null,
+    setItem: (key, value) => store.set(key, value),
+  }
+  assert.equal(resolveMaaFWNewTaskNames('id', ['A']).size, 0)
+  assert.deepEqual([...store.keys()], ['maafw-seen-tasks:id'])
+  assert.deepEqual([...resolveMaaFWNewTaskNames('id', ['A', 'B'])], ['B'])
+  markMaaFWTasksSeen('id', ['B'])
+  assert.equal(resolveMaaFWNewTaskNames('id', ['A', 'B']).size, 0)
+})
+
+test('六种语言的词条键一致', () => {
+  const root = new URL('../../src/maafw_adapter/i18n/', import.meta.url)
+  const [first, ...rest] = readdirSync(root)
+    .filter(file => file.endsWith('.json'))
+    .map(file => Object.keys(JSON.parse(readFileSync(new URL(file, root), 'utf8'))).sort())
+  assert.equal(rest.length, 5)
+  for (const keys of rest) assert.deepEqual(keys, first)
+})

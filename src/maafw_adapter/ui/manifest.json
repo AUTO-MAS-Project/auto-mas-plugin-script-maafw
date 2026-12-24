@@ -18,6 +18,7 @@
   },
   "bindings": [
     { "surface": "script", "scriptType": "MaaFW", "page": "script" },
+    { "surface": "setup", "scriptType": "MaaFW", "page": "script" },
     { "surface": "user", "scriptType": "MaaFW", "page": "user" }
   ]
 }
