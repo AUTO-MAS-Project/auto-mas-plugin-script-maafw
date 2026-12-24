@@ -234,7 +234,7 @@ import { selectPopup } from '../../shared/popup'
 import { SECRET_VALUE_PREFIX } from './maafwTaskChanges'
 import { useOperationFeedback } from '../../shared/operationFeedback'
 import { panelTranslator } from '../../shared/translatePanel'
-import { computed, onUnmounted, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { NoData } from '@auto-mas/ui'
 import { useMaaFWAssets } from './queuePanel'
 import MaaFWDescriptionView from './MaaFWDescriptionView.vue'
@@ -256,6 +256,12 @@ import {
   storedMaaFWInputFieldValue,
 } from './maafwOptionValues'
 import { hideBrokenMaaFWIcon, showLoadedMaaFWIcon } from './maafwIconImage'
+import {
+  optionDraftKey,
+  parseOptionDraftKey,
+  registerOptionDrafts,
+  retainDraftsForUnchangedFields,
+} from './optionDrafts'
 import type {
   MaaFWOptionInfo,
   MaaFWOptionInputInfo,
@@ -300,11 +306,13 @@ const optionSearchQuery = ref('')
 const passwordDrafts = ref<Record<string, string>>({})
 // 数字 / 文本字段正在输入、还没提交的值，键同上；失焦 / 回车时提交。
 const inputDrafts = ref<Record<string, string>>({})
-onUnmounted(
-  panel.onConfigReloaded(() => {
-    inputDrafts.value = {}
-    passwordDrafts.value = {}
-  })
+// 每次保存、配置恢复都会换一份选项值：正在输入的字段没被改动就留着草稿
+watch(
+  () => props.values,
+  (next, previous) => {
+    passwordDrafts.value = retainDraftsForUnchangedFields(passwordDrafts.value, previous, next)
+    inputDrafts.value = retainDraftsForUnchangedFields(inputDrafts.value, previous, next)
+  }
 )
 
 const optionMap = computed(() => {
@@ -389,7 +397,7 @@ const getInputValueObject = (option: MaaFWOptionInfo): Record<string, string> =>
 const getStoredInputText = (option: MaaFWOptionInfo, inputName: string) =>
   storedMaaFWInputFieldValue(getStoredValue(option), inputName)
 
-const inputDraftKey = (optionName: string, inputName: string) => `${optionName}\0${inputName}`
+const inputDraftKey = optionDraftKey
 
 const getNumberInputValue = (option: MaaFWOptionInfo, inputItem: MaaFWOptionInputInfo) => {
   const draft = inputDrafts.value[inputDraftKey(option.name, inputItem.name)]
@@ -472,12 +480,20 @@ const dropInputDraft = (key: string) => {
 }
 
 // 草稿和已存值相同、或和没填时显示的项目默认值相同，都算没改（没填的字段不因此被钉成 default）
+const isInputDraftUnchanged = (
+  option: MaaFWOptionInfo,
+  input: MaaFWOptionInputInfo,
+  draft: string
+) =>
+  draft === getStoredInputText(option, input.name) ||
+  draft === effectiveMaaFWInputFieldValue(input, getStoredValue(option))
+
 const commitInputDraft = (optionName: string, input: MaaFWOptionInputInfo) => {
   const key = inputDraftKey(optionName, input.name)
   const draft = inputDrafts.value[key]
   if (draft === undefined) return
   const option = optionMap.value.get(optionName)!
-  if (draft === effectiveMaaFWInputFieldValue(input, getStoredValue(option))) {
+  if (isInputDraftUnchanged(option, input, draft)) {
     dropInputDraft(key)
     return
   }
@@ -545,6 +561,34 @@ const clearPassword = (optionName: string, inputItem: MaaFWOptionInputInfo) =>
     await saveOptionValue(optionName, { ...getInputValueObject(option), [inputItem.name]: '' })
     dropPasswordDraft(passwordDraftKey(optionName, inputItem.name))
   })
+
+const findDraftInput = (key: string) => {
+  const { optionName, inputName } = parseOptionDraftKey(key)
+  const option = optionMap.value.get(optionName)
+  const input = option?.inputs.find(item => item.name === inputName)
+  return option && input ? { option, input } : undefined
+}
+
+// 和已存值不同的文本 / 数字草稿、非空的密码草稿，才算没提交的改动
+const hasPendingDrafts = () =>
+  Object.entries(inputDrafts.value).some(([key, draft]) => {
+    const field = findDraftInput(key)
+    return field && !isInputDraftUnchanged(field.option, field.input, draft)
+  }) || Object.values(passwordDrafts.value).some(Boolean)
+
+// 离开页面前提交全部草稿：校验不过的照常弹提示、留在框里，返回 false 交给页面按未保存处理
+registerOptionDrafts(async () => {
+  for (const key of Object.keys(inputDrafts.value)) {
+    const field = findDraftInput(key)
+    if (field) await commitInputDraft(field.option.name, field.input)
+  }
+  for (const key of Object.keys(passwordDrafts.value)) {
+    const field = findDraftInput(key)
+    if (field) await commitPasswordDraft(field.option.name, field.input)
+  }
+  await nextTick()
+  return !hasPendingDrafts()
+})
 
 const getActiveNestedOptionGroups = (option: MaaFWOptionInfo) =>
   activeMaaFWNestedOptionGroups(option, getStoredValue(option))

@@ -19,7 +19,8 @@ import { queuePanelKey } from './queuePanel'
 const props = defineProps<{
   ready: boolean
   describeSource: (snapshot: MaaFWTaskSnapshot) => MaaFWQueueSource
-  replaceQueue: (source: MaaFWQueueSource) => Promise<void>
+  /** 替换当前队列，返回实际导入的任务数 */
+  replaceQueue: (source: MaaFWQueueSource) => Promise<number>
 }>()
 const emit = defineEmits<{
   imported: [snapshot: MaaFWTaskSnapshot, maskedGlobalInputs: Record<string, string[]>]
@@ -55,9 +56,11 @@ const sourceKindOptions = computed(() => [
 const pickedUser = computed(() =>
   userCandidates.value.find(item => item.userId === pickedUserId.value)
 )
+// 弹窗挂在页面外，宿主保存时锁不到它，防连点要自己看 working
 const canApply = computed(
   () =>
     !disabled.value &&
+    !working.value &&
     (sourceKind.value === 'users'
       ? Boolean(pickedUser.value?.entries.length)
       : Boolean(picked.value))
@@ -127,7 +130,8 @@ function apply() {
   applying.value = true
   return run(async () => {
       if (sourceKind.value === 'users' && pickedUser.value) {
-        await props.replaceQueue(pickedUser.value)
+        const count = await props.replaceQueue(pickedUser.value)
+        panel.notify('success', t('shellQueueImportDone', { count }))
       } else {
         const { data } = await requestEditor<{
           data: {
@@ -238,7 +242,7 @@ function apply() {
         <span class="shell-queue-import-dir" :title="shownDir">
           {{ t('shellQueueImportDir', { dir: shownDir }) }}
         </span>
-        <a-button type="link" size="small" :disabled="disabled" @click="pickDirectory">
+        <a-button type="link" size="small" :disabled="disabled || working" @click="pickDirectory">
           {{ t('mfwHotkeyImportPickDir') }}
         </a-button>
       </div>

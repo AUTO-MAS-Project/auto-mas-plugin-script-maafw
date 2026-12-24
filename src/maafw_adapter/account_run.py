@@ -425,9 +425,9 @@ class MaaFWPluginAutoProxyTask(AccountWorker):
         self._user_teardown_pending = True
         # 执行任务前脚本（每账号仅一次，重试不重复跑）。
         # 用户后脚本和清理在受保护的 final_task 中配对执行。
-        if self.cur_user_config.Info.IfScriptBeforeTask:
+        if self.cur_user_config.info.if_script_before_task:
             await execute_script_task(
-                self.cur_user_config.Info.ScriptBeforeTask, "脚本前任务"
+                self.cur_user_config.info.script_before_task, "脚本前任务"
             )
 
         # 上一次尝试的失败摘要与是否重启过客户端：新一次另起日志后界面从头显示，
@@ -628,9 +628,9 @@ class MaaFWPluginAutoProxyTask(AccountWorker):
                         ) = await self._reset_client_for_retry(index + 1)
 
     async def _run_after_task(self) -> None:
-        if self.cur_user_config.Info.IfScriptAfterTask:
+        if self.cur_user_config.info.if_script_after_task:
             await execute_script_task(
-                self.cur_user_config.Info.ScriptAfterTask, "脚本后任务"
+                self.cur_user_config.info.script_after_task, "脚本后任务"
             )
 
     async def _settle_user(self) -> None:
@@ -652,10 +652,10 @@ class MaaFWPluginAutoProxyTask(AccountWorker):
             # 当天第一次成功才扣剩余天数（-1 不限不扣），代理次数加 1；逐条写、逐条提交
             remained_day, proxy_times = success_settlement(
                 self.cur_user_config.Data.ProxyTimes,
-                self.cur_user_config.Info.RemainedDay,
+                self.cur_user_config.info.remained_day,
             )
             if remained_day is not None:
-                self.cur_user_config.Info.RemainedDay = remained_day
+                self.cur_user_config.info.remained_day = remained_day
                 await self.cur_user_config.commit()
             self.cur_user_config.Data.ProxyTimes = proxy_times
             await self.cur_user_config.commit()
@@ -742,9 +742,7 @@ class MaaFWPluginAutoProxyTask(AccountWorker):
         self,
         interface_model: MaaFWInterface,
     ) -> MaaFWRunPlan:
-        # 不看 Info.IfQuickConfig：MaaFW 没有可退回的原生配置，账号页上配的任务队列就是
-        # 唯一的任务来源。开关在界面上已经不提供，这里若还读它，被隐藏的旧值会让页面上
-        # 能改、运行时却不生效。
+        # MaaFW 没有可退回的原生配置，账号页上配的任务队列就是唯一的任务来源。
         task_snapshot = load_json_dict(self.cur_user_config.Task.TaskSnapshot)
         selected_preset = str(self.cur_user_config.Task.SelectedPreset or "").strip()
         controller_name, resource_name = self._select_run_selection(interface_model)
@@ -1609,7 +1607,7 @@ class MaaFWPluginAutoProxyTask(AccountWorker):
 
         与 M9A 专项同形（``M9A/AutoProxy.py`` 的「统计信息」分支）：合并本轮各次
         尝试的统计文件，补上账号名称 / 起止时间 / 结果，再发往全局与该账号自己的
-        渠道。``MaaFWUserConfig`` 的 Notify 组一直都在、编辑页也能配，但在此之前
+        渠道。``MaaFWUserConfig`` 的通知分组一直都在、编辑页也能配，但在此之前
         没有任何代码往它发——托管级「代理结果」是唯一会发出去的报告。
 
         放在状态落定之后：``user_result`` 要读最终的 ``run_complete``。

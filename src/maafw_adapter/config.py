@@ -20,8 +20,8 @@
 
 """通用 MFW 托管与账号配置。
 
-字段从宿主 ``app/models/config/script.py`` 的 ``MaaFWUserConfig`` / ``MaaFWConfig`` 原样搬来，
-默认值与 description 不变；基类换成 SDK 的 ``UserEntry`` / ``ScriptEntry``，账号集合
+账号的 ``info`` / ``notify`` 按宿主规范用小写字段，正式版存的大写字段由 ``legacy()`` 搬过来；
+账号的其余分组和托管的字段从宿主 ``app/models/config/script.py`` 原样搬来。账号集合
 ``UserData`` 改名 ``users``（旧文档在 ``normalize_payload`` 里改名）。类名不能改：
 项目更新按 ``type(config).__name__`` 推出托管种类。
 
@@ -61,14 +61,13 @@ from auto_mas_core.host.config_types import (
     FilePath,
     JsonDictString,
     JsonListString,
+    WindowsNameString,
     path_policy,
 )
 from auto_mas_core.host.models_config_queue import Webhook
 from auto_mas_core.host.models_config_shared import (
-    AccountNameFields,
     AccountRunFields,
     AccountRunStatusFields,
-    AccountScriptHookFields,
     local_timezone,
     none_as,
 )
@@ -77,12 +76,13 @@ from pydantic import Field, TypeAdapter
 
 _ACCOUNT_TAGS = TypeAdapter(list[TagItem])
 
-# 配置分组 ``Info`` / ``Notify`` 与 SDK 基类上同名的嵌套类重名（基类的字段是小写的 ``info``、
-# ``notify``），pydantic 每次建类都报「shadows an attribute in parent」。分组名就是落盘和接口里的键，
-# 不能改名，只把这两个类的这句警告关掉。
+type _Unused = Annotated[Virtual[str], ui(visibility=UiVisibility.HIDE)]
+
+# 托管的配置分组 ``Info`` 与 SDK 基类上同名的嵌套类重名（基类的字段是小写的 ``info``），pydantic
+# 每次建类都报「shadows an attribute in parent」。分组名就是落盘和接口里的键，只把这句警告关掉。
 warnings.filterwarnings(
     "ignore",
-    message=r'Field name "(Info|Notify)" in "MaaFW(User)?Config" shadows an attribute',
+    message=r'Field name "Info" in "MaaFWConfig" shadows an attribute',
     category=UserWarning,
 )
 
@@ -119,41 +119,67 @@ class MaaFWUserConfig(UserEntry):
 
     Device: DeviceFields = Field(default_factory=DeviceFields)
 
-    class InfoFields(AccountNameFields, AccountScriptHookFields):
-        Id: Annotated[str, legacy(group="Info", name="Account"), encrypted()] = Field(
-            default_factory=lambda: "",
-            description="账号信息，仅用于 AUTO-MAS 记录，不自动传入 MaaFW 任务",
+    # description 会在界面上显示成问号，正式版没有说明的字段只写注释。
+    class InfoFields(UserEntry.Info):
+        # MFW 没有配置来源和计划表，遮住基类字段后宿主就不显示对应的区域。
+        config_path: _Unused = None
+        mode: _Unused = None
+        if_quick_config: _Unused = None
+        plan_id: _Unused = None
+
+        name: Annotated[WindowsNameString, legacy(group="Info", name="Name")] = "新账号"
+
+        enabled: Annotated[bool, legacy(group="Info", name="Status")] = True
+
+        remained_day: Annotated[
+            int,
+            Field(ge=-1, le=9999),
+            none_as(-1),
+            legacy(group="Info", name="RemainedDay"),
+        ] = Field(default=-1, description="账号剩余的有效天数，「-1」表示无限")
+
+        notes: Annotated[
+            str, ui(widget="textarea"), legacy(group="Info", name="Notes")
+        ] = "无"
+
+        # 账号和密码仅用于 AUTO-MAS 记录，不自动传入 MaaFW 任务。
+        id: Annotated[
+            str,
+            legacy(group="Info", name="Id"),
+            legacy(group="Info", name="Account"),
+            encrypted(),
+        ] = ""
+
+        password: Annotated[str, legacy(group="Info", name="Password"), encrypted()] = (
+            ""
         )
 
-        Password: Annotated[str, encrypted()] = Field(
-            default_factory=lambda: "",
-            description="密码信息，仅用于 AUTO-MAS 记录，不自动传入 MaaFW 任务",
-        )
+        if_script_before_task: Annotated[
+            bool, legacy(group="Info", name="IfScriptBeforeTask")
+        ] = Field(default=False, description="在任务执行前运行自定义脚本")
 
-    Info: InfoFields = Field(default_factory=InfoFields)
+        script_before_task: Annotated[
+            FilePath, legacy(group="Info", name="ScriptBeforeTask")
+        ] = None
 
-    class NotifyFields(ConfigGroup):
-        Enabled: bool = Field(default_factory=lambda: False, description="是否启用通知")
+        if_script_after_task: Annotated[
+            bool, legacy(group="Info", name="IfScriptAfterTask")
+        ] = Field(default=False, description="在任务执行后运行自定义脚本")
 
-        IfSendMail: bool = Field(
-            default_factory=lambda: False, description="是否发送邮件"
-        )
+        script_after_task: Annotated[
+            FilePath, legacy(group="Info", name="ScriptAfterTask")
+        ] = None
 
-        IfSendStatistic: bool = Field(
-            default_factory=lambda: False, description="是否发送统计信息"
-        )
+    info: InfoFields = Field(default_factory=InfoFields)  # pyright: ignore[reportIncompatibleVariableOverride]
 
-        IfServerChan: bool = Field(
-            default_factory=lambda: False, description="是否启用 Server 酱"
-        )
+    class NotifyFields(UserEntry.Notify):
+        if_send_statistic: Annotated[
+            bool,
+            legacy(group="Notify", name="IfSendStatistic"),
+            ui(visibility=lambda entry: entry._notify_visibility()),
+        ] = False
 
-        ServerChanKey: str = Field(
-            default_factory=lambda: "", description="Server 酱密钥"
-        )
-
-        ToAddress: str = Field(default_factory=lambda: "", description="收件地址")
-
-    Notify: NotifyFields = Field(default_factory=NotifyFields)
+    notify: NotifyFields = Field(default_factory=NotifyFields)  # pyright: ignore[reportIncompatibleVariableOverride]
 
     class TaskFields(ConfigGroup):
         SelectedPreset: str = Field(
@@ -168,7 +194,9 @@ class MaaFWUserConfig(UserEntry):
         )
 
     Task: TaskFields = Field(default_factory=TaskFields)
-    Notify_CustomWebhooks: ConfigCollection[Webhook] = collection(Webhook)
+    custom_webhooks: Annotated[
+        ConfigCollection[Webhook], legacy(group="", name="Notify_CustomWebhooks")
+    ] = collection(Webhook)
 
     def getTags(self) -> str:
         """生成 MaaFW 账号标签列表"""
@@ -176,26 +204,11 @@ class MaaFWUserConfig(UserEntry):
             last_status=self.Data.LastProxyStatus,
             last_proxy_date=self.Data.LastProxyDate,
             proxy_times=self.Data.ProxyTimes,
-            remained_day=self.Info.RemainedDay,
-            notes=self.Info.Notes,
+            remained_day=self.info.remained_day,
+            notes=self.info.notes,
         )
 
-    @virtual_field("Info.Tag")
-    def compute_Info_Tag(self):
-        try:
-            return self.getTags()
-        except Exception as exc:
-            return str(exc)
-
     related_config: ClassVar = {}
-
-    class Metadata(UserEntry.Info):
-        id: Annotated[Virtual[str], ui(secret=True)] = None
-        password: Annotated[Virtual[str], ui(secret=True)] = None
-        name: Virtual[str] = None  # pyright: ignore[reportIncompatibleVariableOverride]
-        enabled: Virtual[bool] = None  # pyright: ignore[reportIncompatibleVariableOverride]
-
-    info: Metadata = Field(default_factory=Metadata)  # pyright: ignore[reportIncompatibleVariableOverride]
 
     @virtual_field("info.tags")
     def compute_tags(self) -> list[TagItem]:
@@ -203,24 +216,6 @@ class MaaFWUserConfig(UserEntry):
             return _ACCOUNT_TAGS.validate_json(self.getTags())
         except Exception as exc:
             return [TagItem(text=str(exc), color="red")]
-
-    @virtual_field("info.id")
-    def plugin_id(self) -> str:
-        return self.Info.Id
-
-    @virtual_field("info.password")
-    def plugin_password(self) -> str:
-        return self.Info.Password
-
-    @virtual_field("info.name")
-    def plugin_name(self):
-        """向宿主提供已有账号名称。"""
-        return self.Info.Name
-
-    @virtual_field("info.enabled")
-    def plugin_enabled(self):
-        """向宿主提供已有账号启用状态。"""
-        return self.Info.Status
 
     async def update(self, other: Self, *, check_visibility: bool = True) -> None:
         """整理并加密明确提交的任务快照，再原子写回账号配置。"""

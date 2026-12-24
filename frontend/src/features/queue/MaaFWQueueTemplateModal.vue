@@ -154,7 +154,7 @@ const props = defineProps<{
   open: boolean
   queueTemplates: MaaFWQueueTemplateView[]
   presetTemplates: PresetTemplate[]
-  /** 「存为模板」要存的任务（当前队列去掉虚影与受管任务） */
+  /** 「存为模板」要存的任务（当前队列去掉虚影与不可用的任务） */
   draft: MaaFWQueueSourceChip[]
 }>()
 
@@ -171,7 +171,9 @@ type TemplateTab = 'mine' | 'presets'
 
 const panel = inject(queuePanelKey)!
 const t = panelTranslator(panel)
-const { disabled } = useOperationFeedback()
+const { disabled: locked, working } = useOperationFeedback()
+// 弹窗挂在页面外，宿主保存时锁不到它，防连点要自己看 working
+const disabled = computed(() => locked.value || working.value)
 
 const openModel = computed({
   get: () => props.open,
