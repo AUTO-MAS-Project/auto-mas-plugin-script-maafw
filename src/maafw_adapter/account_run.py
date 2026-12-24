@@ -452,7 +452,7 @@ class MaaFWPluginAutoProxyTask(AccountWorker):
             index += 1
             if index >= self._attempt_limit() or self.run_complete:
                 break
-            begin_attempt(self, index + 1)
+            begin_attempt(self, index + 1 - self._extra_attempts)
 
             # 每次尝试单独一份日志（界面与 history 都分开）：第一次沿用 prepare()
             # 建的那份，开头有更新检查与运行总览；之后每次另起。
