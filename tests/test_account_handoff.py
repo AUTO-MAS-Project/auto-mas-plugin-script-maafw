@@ -22,7 +22,7 @@ async def accounts():
     for name in "ABC":
         users.add(
             MaaFWUserConfig,
-            payload={"Info": {"Name": name, "Status": True, "RemainedDay": 1}},
+            payload={"info": {"name": name, "enabled": True, "remained_day": 1}},
         )
     await users.commit()
     return users
@@ -40,7 +40,7 @@ async def prepare(monkeypatch, users):
         [
             TaskUserItem(
                 user_id=str(key),
-                name=users[key].Info.Name,
+                name=users[key].info.name,
                 info={"params": {"profile": str(key)}},
             )
             for key in users.keys()
@@ -130,9 +130,9 @@ async def test_recheck_while_dispatching(monkeypatch, change, when):
         nonlocal changed
         changed = True
         if change == "disable":
-            original.Info.Status = False
+            original.info.enabled = False
         if change == "expire":
-            original.Info.RemainedDay = 0
+            original.info.remained_day = 0
         await original.commit()
 
     def find(key):
@@ -223,11 +223,12 @@ async def test_soft_deleted_user_not_read(monkeypatch, when):
 
 
 @pytest.mark.asyncio
-async def test_no_admission(monkeypatch):
+@pytest.mark.parametrize(("field", "value"), [("enabled", False), ("remained_day", 0)])
+async def test_no_admission(monkeypatch, field, value):
     users = await accounts()
     run, acquire, observed = await prepare(monkeypatch, users)
     for owner in users.values():
-        owner.Info.Status = False
+        setattr(owner.info, field, value)
         await owner.commit()
     await run.main_task()
     await run.final_task()
@@ -260,9 +261,9 @@ async def test_automatic_precheck_skip_reports_only_due_accounts(
 
     users = await accounts()
     first, disabled, expired = users.values()
-    first.Info.Status = not no_due
-    disabled.Info.Status = False
-    expired.Info.RemainedDay = 0
+    first.info.enabled = not no_due
+    disabled.info.enabled = False
+    expired.info.remained_day = 0
     for account in users.values():
         await account.commit()
     run, acquire, _ = await prepare(monkeypatch, users)

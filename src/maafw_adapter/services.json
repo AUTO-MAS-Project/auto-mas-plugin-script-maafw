@@ -17,7 +17,7 @@
       "signature": [
         "def __call__(self, request: Mapping[str, Any]) -> dict[str, Any]: ..."
       ],
-      "line": 163,
+      "line": 169,
       "doc": ""
     },
     {
@@ -29,7 +29,7 @@
       "signature": [
         "def __call__(self, request: Mapping[str, Any] | None = None) -> dict[str, Any]: ..."
       ],
-      "line": 157,
+      "line": 163,
       "doc": ""
     },
     {
@@ -41,7 +41,7 @@
       "signature": [
         "async def __call__(self, request: Mapping[str, Any]) -> dict[str, Any]: ..."
       ],
-      "line": 174,
+      "line": 180,
       "doc": ""
     },
     {
@@ -53,7 +53,7 @@
       "signature": [
         "def __call__(self, request: Mapping[str, Any] | None = None) -> dict[str, Any]: ..."
       ],
-      "line": 166,
+      "line": 172,
       "doc": ""
     },
     {
@@ -65,7 +65,7 @@
       "signature": [
         "def __call__(self, request: Mapping[str, Any]) -> dict[str, Any]: ..."
       ],
-      "line": 171,
+      "line": 177,
       "doc": ""
     },
     {
@@ -77,7 +77,7 @@
       "signature": [
         "async def __call__(self, request: Mapping[str, Any]) -> dict[str, Any]: ..."
       ],
-      "line": 183,
+      "line": 189,
       "doc": ""
     },
     {
@@ -89,7 +89,7 @@
       "signature": [
         "def __call__(self, request: Mapping[str, Any]) -> dict[str, Any]: ..."
       ],
-      "line": 160,
+      "line": 166,
       "doc": ""
     },
     {
@@ -101,7 +101,7 @@
       "signature": [
         "async def __call__(self, request: Mapping[str, Any]) -> dict[str, Any]: ..."
       ],
-      "line": 177,
+      "line": 183,
       "doc": ""
     },
     {
@@ -113,7 +113,7 @@
       "signature": [
         "async def __call__(self, request: Mapping[str, Any]) -> dict[str, Any]: ..."
       ],
-      "line": 180,
+      "line": 186,
       "doc": ""
     },
     {
@@ -125,7 +125,7 @@
       "signature": [
         "async def __call__(self, request: Mapping[str, Any] | None = None) -> dict[str, Any]: ..."
       ],
-      "line": 133,
+      "line": 139,
       "doc": "按目录探测项目，探测结果字段与旧 HTTP 端点的 data 一致。"
     }
   ],
