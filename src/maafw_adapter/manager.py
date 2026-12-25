@@ -595,10 +595,10 @@ class MaaFWEmbeddedManager(ProjectExpander):
 
     async def finish(self) -> None:
         await super().finish()
-        # 定时托管因项目占用而未进入账号派发：按原代理结果策略报告本轮实际可运行但未执行的账号。
+        # 自动托管因项目占用而未进入账号派发：按原代理结果策略报告本轮实际可运行但未执行的账号。
         if (
             self.check_result not in _BENIGN_SKIPS
-            or self.task_info.info.trigger != TaskTriggerReason.TIMED
+            or self.task_info.info.trigger == TaskTriggerReason.MANUAL
             or self.stopped_manually
             or self._report_finalized
         ):
@@ -633,7 +633,7 @@ class MaaFWEmbeddedManager(ProjectExpander):
         waiting_users: list[UserItem] | None = None,
         skipped_users: list[UserItem] | None = None,
     ) -> None:
-        """推送本轮的「代理结果」汇总。等待账号及定时预检跳过的可运行账号均未执行。"""
+        """推送本轮的「代理结果」汇总。等待账号及自动触发预检跳过的可运行账号均未执行。"""
 
         # 跑完了但队列里有失效任务的账号：状态照常是完成，汇总里算未完成，
         # 这样「仅失败时」推送也会发出来，用户能看到要去处理

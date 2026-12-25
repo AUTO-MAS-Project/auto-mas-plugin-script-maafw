@@ -245,9 +245,15 @@ async def test_no_admission(monkeypatch):
         ("manual", False, False, 0),
         ("timed", True, False, 0),
         ("timed", False, True, 0),
+        ("startup", False, False, 1),
+        ("startup", True, False, 0),
+        ("startup", False, True, 0),
+        ("cycle", False, False, 1),
+        ("cycle", True, False, 0),
+        ("cycle", False, True, 0),
     ],
 )
-async def test_timed_precheck_skip_reports_only_due_accounts(
+async def test_automatic_precheck_skip_reports_only_due_accounts(
     monkeypatch, trigger, cancelled, no_due, expected
 ):
     from auto_mas_core.host.core import Notify, Publisher
