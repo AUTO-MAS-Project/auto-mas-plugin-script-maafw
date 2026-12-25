@@ -236,3 +236,105 @@ async def test_no_admission(monkeypatch, field, value):
     assert not observed and run.script_info._plugin_has_admitted_user is False
     run.before_run.assert_not_awaited()
     acquire.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("trigger", "cancelled", "no_due", "expected"),
+    [
+        ("timed", False, False, 1),
+        ("manual", False, False, 0),
+        ("timed", True, False, 0),
+        ("timed", False, True, 0),
+        ("startup", False, False, 1),
+        ("startup", True, False, 0),
+        ("startup", False, True, 0),
+        ("cycle", False, False, 1),
+        ("cycle", True, False, 0),
+        ("cycle", False, True, 0),
+    ],
+)
+async def test_automatic_precheck_skip_reports_only_due_accounts(
+    monkeypatch, trigger, cancelled, no_due, expected
+):
+    from auto_mas_core.host.core import Notify, Publisher
+
+    users = await accounts()
+    first, disabled, expired = users.values()
+    first.info.enabled = not no_due
+    disabled.info.enabled = False
+    expired.info.remained_day = 0
+    for account in users.values():
+        await account.commit()
+    run, acquire, _ = await prepare(monkeypatch, users)
+    run._check.return_value = SKIP_OCCUPIED
+    run.task_info.info.trigger = trigger
+    await run.task_info.commit()
+    push = AsyncMock()
+    monkeypatch.setattr(Publisher, "send", AsyncMock())
+    monkeypatch.setattr(Notify, "push_proxy_result", push)
+
+    await run.main_task()
+    if cancelled:
+        await run.task_info.set_state(status="cancelled")
+    await run.final_task()
+    await run.finish()
+    assert push.await_count == expected
+    assert all(user.status == "跳过" for user in run.script_info.user_list)
+    acquire.assert_not_awaited()
+    if expected:
+        report = push.await_args.kwargs["report"]
+        assert (report.completed_count, report.uncompleted_count) == (0, 1)
+        assert report.result == f"A: 跳过：{SKIP_OCCUPIED}"
+        assert push.await_args.kwargs["task_info"] is run.task_info
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("outcome", ["completed", "failed", "maintenance"])
+async def test_existing_settlement_is_not_sent_twice(monkeypatch, outcome):
+    from auto_mas_core.host.core import Notify, Publisher
+    from maafw_interface.runner.models import SERVER_MAINTENANCE
+
+    run, _, _ = await prepare(monkeypatch, await accounts())
+    # Keep the real existing settlement and report; substitute external task work.
+    del run._settle
+    run._post_run_view_maintenance = AsyncMock()
+    signals = AsyncMock()
+    run._push_signal_notices = signals
+    push = AsyncMock()
+    monkeypatch.setattr(Publisher, "send", AsyncMock())
+    monkeypatch.setattr(Notify, "push_proxy_result", push)
+    run.task_info.info.trigger = "timed"
+    await run.task_info.commit()
+    original_spawn = run.spawn
+
+    async def spawn(worker):
+        await original_spawn(worker)
+        if outcome == "failed" and worker.user_info.name == "B":
+            await worker.user_info.set_state(status="异常")
+        elif outcome == "maintenance":
+            await worker.user_info.set_state(status="跳过")
+            run.signal_tracker.record(
+                SERVER_MAINTENANCE,
+                resource_name="fixture",
+                resource_label="fixture",
+                project_name="fixture",
+                node=None,
+                user_id=worker.user_info.user_id,
+                user_name=worker.user_info.name,
+            )
+
+    run.spawn = spawn
+    await run.main_task()
+    await run.final_task()
+    await run.finish()
+    assert signals.await_count == 1
+    if outcome == "maintenance":
+        push.assert_not_awaited()
+        assert run.script_info.status == "跳过"
+    else:
+        push.assert_awaited_once()
+        report = push.await_args.kwargs["report"]
+        assert (report.completed_count, report.uncompleted_count) == (
+            (3, 0) if outcome == "completed" else (2, 1)
+        )
