@@ -143,10 +143,14 @@ async def test_shell_apply_returns_committed_queue_without_secrets(
             {
                 "interface_version": 2,
                 "name": "TestProject",
-                "task": [{"name": "Daily", "entry": "Daily"}],
+                "task": [
+                    {"name": "Daily", "entry": "Daily"},
+                    {"name": "Start", "entry": "Start"},
+                ],
                 "global_option": ["Login"],
-                "resource": [{"name": "A", "path": ["."], "option": ["Hub"]}],
+                "resource": [{"name": "A", "path": ["."], "option": ["Hub", "Region"]}],
                 "option": {
+                    "Region": {"type": "input", "inputs": [{"name": "server"}]},
                     "Hub": {
                         "type": "input",
                         "inputs": [{"name": "code", "secret": True}],
@@ -180,7 +184,15 @@ async def test_shell_apply_returns_committed_queue_without_secrets(
     }
     resource = {"Hub": {"code": "mas-dpapi:resource-secret"}}
     original = json.dumps(
-        {"globalOptions": {"Login": login}, "resourceOptions": resource}
+        {
+            "globalOptions": {"Login": login},
+            "resourceOptions": resource,
+            "taskOrder": ["Start", "Daily"],
+            "taskOptions": {
+                "Start": {"Region": {"server": "A"}},
+                "Daily": {"Region": {"server": "B"}},
+            },
+        }
     )
     user_uid, user = await Config.add_user(
         script_id, payload={"Task": {"TaskSnapshot": original}}
@@ -222,6 +234,9 @@ async def test_shell_apply_returns_committed_queue_without_secrets(
     assert data["snapshot"]["taskOptions"]["Daily"]["Login"] == public
     assert data["snapshot"]["globalOptions"]["Login"] == public
     assert stored["resourceOptions"] == resource
+    assert stored["pendingSharedTaskIds"] == ["Start"]
+    assert stored["taskOptions"]["Start"]["Region"] == {"server": "A"}
+    assert stored["taskOptions"]["Daily"]["Region"] == {"server": "B"}
     assert data["snapshot"]["resourceOptions"] == {"Hub": {"code": ""}}
     assert data["maskedScopes"] == {"resourceOptions": {"Hub": ["code"]}}
     assert "mas-dpapi:" not in response.text

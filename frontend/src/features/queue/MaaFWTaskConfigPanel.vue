@@ -29,6 +29,7 @@ const props = defineProps<{
   entry?: MaaFWQueueEntry
   snapshot: MaaFWTaskSnapshot
   optionNames: string[]
+  fallbacks: Values
   controller: string
   resource: string
   save: (snapshot: MaaFWTaskSnapshot) => Promise<void>
@@ -58,6 +59,9 @@ const inherited = computed(() => {
   const { preview, snapshot, controller, resource } = props
   const map = new Map(preview.options.map(o => [o.name, o]))
   const own = collectOptionClosure(map, task.value.option)
+  const local = snapshot.taskOptions[selectedTaskId.value] ?? {}
+  const controllerRoots = preview.controllers.find(c => c.name === controller)?.option ?? []
+  const controllerNames = collectOptionClosure(map, controllerRoots)
   const values: Values = {}
   const labels = new Map<string, string>()
   function add(scope: Scope, roots: string[], title: string) {
@@ -68,8 +72,14 @@ const inherited = computed(() => {
         if (!option || option.type === 'hotkey' || seen.has(name)) continue
         if (!isMaaFWOptionActiveFor(option, controller, resource)) continue
         seen.add(name)
-        const value = snapshot[scope]?.[name]
-        if (value !== undefined && !own.has(name)) {
+        const explicit = Object.hasOwn(local, name)
+        const highest = controllerNames.has(name) ? 'controllerOptions' : 'resourceOptions'
+        // 还在等高优先级确认时，执行器继续使用旧任务值，不能把另一层标作已继承。
+        const usesLocal = explicit && (own.has(name) || !Object.hasOwn(snapshot[highest] ?? {}, name))
+        const value = scope === 'globalOptions' ? snapshot.globalOptions?.[name]
+          : usesLocal ? local[name] : props.fallbacks[name]
+        const fromScope = Object.hasOwn(snapshot[scope] ?? {}, name)
+        if (fromScope && value !== undefined && !usesLocal && (scope !== 'globalOptions' || !own.has(name))) {
           values[name] = value
           labels.set(name, title)
         }
@@ -80,7 +90,7 @@ const inherited = computed(() => {
   }
   add('globalOptions', preview.globalOption, t('globalSettings'))
   add('resourceOptions', preview.resources.find(r => r.name === resource)?.option ?? [], t('resourceSettings'))
-  add('controllerOptions', preview.controllers.find(c => c.name === controller)?.option ?? [], t('controllerSettings'))
+  add('controllerOptions', controllerRoots, t('controllerSettings'))
   return describeMaaFWMissingTaskSettings(values, preview.options, t).map(row => ({
     ...row,
     source: labels.get(row.key),
@@ -151,6 +161,7 @@ const settings = computed(() =>
         :controller="controller"
         :resource="resource"
         :values="snapshot.taskOptions[selectedTaskId] ?? {}"
+        :fallbacks="fallbacks"
         :save="saveTaskOptions"
       />
       <div v-if="task.description" class="selected-task-description">

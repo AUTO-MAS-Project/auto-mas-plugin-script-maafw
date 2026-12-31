@@ -483,15 +483,31 @@ async def apply_shell_instance_to_user(
         context.interface,
     )
     try:
-        current = split_options(_stored_snapshot(user), context.interface)
+        conflicts: dict[str, dict[str, Any]] = {}
+        current = split_options(
+            _stored_snapshot(user), context.interface, conflicts=conflicts
+        )
         for key, names in shared_names(context.interface).items():
             recorded = {
-                k: v for k, v in plan.recorded_shared_options.items() if k in names
+                k: v
+                for k, v in plan.recorded_shared_options.items()
+                if k in names and k not in conflicts
             }
             if recorded or key in current:
                 plan.snapshot[key] = _merge_global_options(
                     current.get(key, {}), recorded
                 )
+        # 覆盖队列不能替用户做跨层确认。保留原账号的候选值，但不把旧任务加入新队列。
+        if conflicts:
+            hidden = set()
+            queued = set(plan.snapshot["taskOrder"])
+            for name, choices in conflicts.items():
+                for task_id, value in choices.items():
+                    plan.snapshot["taskOptions"].setdefault(task_id, {})[name] = value
+                    if task_id not in queued:
+                        hidden.add(task_id)
+            if hidden:
+                plan.snapshot["pendingSharedTaskIds"] = sorted(hidden)
         await Config.update_user(script_id, user_id, {"Task": _task_update(plan)})
         stored = _stored_snapshot(user)
     except Exception as exc:  # noqa: BLE001 - 脚本运行中等情况会拒绝写入

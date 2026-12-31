@@ -44,6 +44,8 @@ export interface MaaFWTaskSnapshot {
   /** 按 PI 选项名保存，同一层里引用同一选项的资源或控制器共用。 */
   resourceOptions?: Record<string, MaaFWTaskOptionValue>
   controllerOptions?: Record<string, MaaFWTaskOptionValue>
+  /** 仅保留旧队列隐藏任务中的冲突来源，不参与排队。值仍存于受口令保护的 taskOptions。 */
+  pendingSharedTaskIds?: string[]
   /** 用户给某一份实例起的显示名（只影响显示，不改任务 name）；没改过名的实例不在里面 */
   taskLabels?: Record<string, string>
   /**

@@ -80,6 +80,13 @@ def shared_names(interface: MaaFWInterface) -> dict[str, set[str]]:
 def queue_only(snapshot: dict[str, Any], interface: MaaFWInterface) -> dict[str, Any]:
     """模板及跨账号复制不携带共享字段，旧队列中有冲突的副本也要隔离。"""
     data = {k: v for k, v in snapshot.items() if k not in SCOPES}
+    hidden = data.pop("pendingSharedTaskIds", [])
+    if hidden:
+        data["taskOptions"] = {
+            k: v
+            for k, v in data.get("taskOptions", {}).items()
+            if k not in hidden or k in data.get("taskOrder", [])
+        }
     shared = set().union(*shared_names(interface).values())
     if not shared:
         return data
@@ -98,7 +105,10 @@ def queue_only(snapshot: dict[str, Any], interface: MaaFWInterface) -> dict[str,
 
 
 def split_options(
-    snapshot: dict[str, Any], interface: MaaFWInterface
+    snapshot: dict[str, Any],
+    interface: MaaFWInterface,
+    *,
+    conflicts: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """旧队列的唯一非空值提升到账号。同名任务选项仍归任务，冲突留给用户处理。"""
     groups = shared_names(interface)
@@ -109,7 +119,9 @@ def split_options(
     own = {name: names(interface, task.option) for name, task in tasks.items()}
     values = dict(snapshot.get("taskOptions", {}))
     candidates: dict[str, dict[str, Any]] = {}
-    for task_id in snapshot.get("taskOrder", []):
+    order = snapshot.get("taskOrder", [])
+    hidden = set(snapshot.get("pendingSharedTaskIds", [])) - set(order)
+    for task_id in [*order, *hidden]:
         task = resolve_task_instance_name(task_id, tasks)
         if task not in tasks or is_pretask_task_name(task_id):
             continue
@@ -117,24 +129,35 @@ def split_options(
             if key in shared and key not in own[task]:
                 candidates.setdefault(key, {})[task_id] = value
     result = dict(snapshot)
-    for section, keys in groups.items():
-        saved = dict(snapshot.get(section, {}))
-        for key in keys & candidates.keys():
-            by_task = candidates[key]
-            if key not in saved:
-                nonempty = [
-                    v
-                    for v in by_task.values()
-                    if not isinstance(v, dict) or any(x != "" for x in v.values())
-                ]
-                if nonempty and any(v != nonempty[0] for v in nonempty):
-                    continue
-                if nonempty:
-                    saved[key] = nonempty[0]
-            for task_id in by_task:
-                values[task_id] = {k: v for k, v in values[task_id].items() if k != key}
-        if saved:
-            result[section] = saved
+    saved = {section: dict(snapshot.get(section, {})) for section in groups}
+    for key, by_task in candidates.items():
+        pending = [
+            section
+            for section, keys in groups.items()
+            if key in keys and key not in saved[section]
+        ]
+        nonempty = [
+            v
+            for v in by_task.values()
+            if not isinstance(v, dict) or any(x != "" for x in v.values())
+        ]
+        # 两层同名时，先确认的一层不能清掉另一层仍需选择的来源。
+        if pending and nonempty and any(v != nonempty[0] for v in nonempty):
+            if conflicts is not None:
+                conflicts[key] = by_task
+            continue
+        if nonempty:
+            for section in pending:
+                saved[section][key] = nonempty[0]
+        for task_id in by_task:
+            values[task_id] = {k: v for k, v in values[task_id].items() if k != key}
+    result.update({k: v for k, v in saved.items() if v})
+    for task_id in hidden:
+        if not values.get(task_id):
+            values.pop(task_id, None)
+    result.pop("pendingSharedTaskIds", None)
+    if remaining := sorted(hidden & values.keys()):
+        result["pendingSharedTaskIds"] = remaining
     return {**result, "taskOptions": values}
 
 
@@ -175,22 +198,31 @@ def expand_options(
             None,
         )
     shared = {}
+    active: dict[str, str] = {}
     for section, owners, selected in (
         ("resourceOptions", interface.resource, resource),
         ("controllerOptions", interface.controller, controller),
     ):
         owner = next((o for o in owners if o.name == selected), None)
-        if owner and section in data:
+        if owner:
             declared = names(interface, owner.option)
-            shared.update({k: v for k, v in data[section].items() if k in declared})
+            active.update(dict.fromkeys(declared, section))
+            shared.update(
+                {k: v for k, v in data.get(section, {}).items() if k in declared}
+            )
     if not shared:
         return data
     values = dict(data.get("taskOptions", {}))
-    tasks = {task.name for task in interface.task}
+    tasks = {task.name: task for task in interface.task}
+    confirmed = {key for key, section in active.items() if key in data.get(section, {})}
     for task_id in data.get("taskOrder", []):
-        if (
-            not is_pretask_task_name(task_id)
-            and resolve_task_instance_name(task_id, tasks) in tasks
-        ):
-            values[task_id] = {**shared, **values.get(task_id, {})}
+        task = tasks.get(resolve_task_instance_name(task_id, tasks))
+        if not task or is_pretask_task_name(task_id):
+            continue
+        local = values.get(task_id, {})
+        # 原任务值只在尚未确认的生效层兜底。任务自己声明的覆盖始终优先。
+        if confirmed.intersection(local):
+            own = names(interface, task.option)
+            local = {k: v for k, v in local.items() if k not in confirmed or k in own}
+        values[task_id] = {**shared, **local}
     return {**data, "taskOptions": values}

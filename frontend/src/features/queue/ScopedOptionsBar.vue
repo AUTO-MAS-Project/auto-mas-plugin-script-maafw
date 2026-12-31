@@ -65,7 +65,9 @@ const groups = computed(() => {
     const keys = collectOptionClosure(options.value, roots)
     const pending = key === 'globalOptions'
       ? []
-      : [...conflicts.value].filter(([name]) => keys.has(name))
+      : [...conflicts.value].filter(([name]) =>
+        keys.has(name) && !Object.hasOwn(props.snapshot[key] ?? {}, name)
+      )
     const invalid = findMaaFWCheckboxCountViolations(
       roots, options.value, props.snapshot[key], context.value
     )

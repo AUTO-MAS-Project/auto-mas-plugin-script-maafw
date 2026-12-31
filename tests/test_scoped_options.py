@@ -101,10 +101,56 @@ def test_conflict_keeps_originals_until_confirmed_and_never_enters_templates(int
     assert not shared["taskOptions"]["Start"]
     assert not shared["taskOptions"]["Daily"]
     assert shared["taskOptions"]["Custom"] == {"Delay": {"ms": "90"}}
+    hidden = {
+        **stored,
+        "taskOrder": ["Daily"],
+        "pendingSharedTaskIds": ["Start"],
+    }
+    assert (
+        scopes.split_options(hidden, interface)["taskOptions"]["Start"]
+        == raw["taskOptions"]["Start"]
+    )
+    exported = scopes.queue_only(hidden, interface)
+    assert "pendingSharedTaskIds" not in exported
+    assert "Start" not in exported["taskOptions"]
+    hidden["resourceOptions"] = {"Login": {"token": "chosen"}}
+    confirmed = scopes.split_options(hidden, interface)
+    assert "pendingSharedTaskIds" not in confirmed
+    assert "Start" not in confirmed["taskOptions"]
     stored["resourceOptions"] = {"Login": {"token": "chosen"}}
     expanded = scopes.expand_options(stored, interface, "PC", "A")
     assert expanded["taskOptions"]["Daily"]["Login"] == {"token": "chosen"}
     assert expanded["taskOptions"]["__MXU_PRETASK__before"] == {"Delay": {"ms": "10"}}
+
+
+@pytest.mark.parametrize("first", scopes.SCOPES)
+def test_confirm_both_scopes_before_discarding_legacy_values(interface, first):
+    interface.resource[0].option.append("Delay")
+    values = {"Start": {"Delay": {"ms": "10"}}, "Daily": {"Delay": {"ms": "20"}}}
+    raw = {
+        "taskOrder": list(values),
+        "taskOptions": values,
+        first: {"Delay": {"ms": "0"}},
+    }
+    partial = scopes.split_options(raw, interface)
+    assert partial["taskOptions"] == values
+    assert scopes.split_options(partial, interface) == partial
+    pc = scopes.expand_options(partial, interface, "PC", "A")
+    android = scopes.expand_options(partial, interface, "Android", "A")
+    assert pc["taskOptions"]["Daily"]["Delay"]["ms"] == (
+        "0" if first == "controllerOptions" else "20"
+    )
+    assert android["taskOptions"]["Daily"]["Delay"]["ms"] == (
+        "0" if first == "resourceOptions" else "20"
+    )
+    other = next(k for k in scopes.SCOPES if k != first)
+    partial[other] = {"Delay": {"ms": "30"}}
+    resolved = scopes.split_options(partial, interface)
+    assert resolved["taskOptions"] == {"Start": {}, "Daily": {}}
+    assert (
+        scopes.expand_options(resolved, interface, "PC", "A")["taskOptions"]["Start"]
+        == resolved["controllerOptions"]
+    )
 
 
 def test_account_secret_round_trip_does_not_mutate_interface(

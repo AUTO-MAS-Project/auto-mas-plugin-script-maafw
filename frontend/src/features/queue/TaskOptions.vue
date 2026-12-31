@@ -220,6 +220,7 @@
             :names="nestedOptionNames"
             :options="options"
             :values="values"
+            :fallbacks="fallbacks"
             :controller="controller"
             :resource="resource"
             :lineage="[...lineage, option.name]"
@@ -285,6 +286,7 @@ const props = withDefaults(
     names: string[]
     options: MaaFWOptionInfo[]
     values: Record<string, MaaFWTaskOptionValue>
+    fallbacks?: Record<string, MaaFWTaskOptionValue>
     controller?: string
     resource?: string
     lineage?: string[]
@@ -310,9 +312,11 @@ const optionSearchQuery = ref('')
 const passwordDrafts = ref<Record<string, string>>({})
 // 数字 / 文本字段正在输入、还没提交的值，键同上；失焦 / 回车时提交。
 const inputDrafts = ref<Record<string, string>>({})
+// 渲染与输入校验使用实际生效值，保存时只合并显式编辑的选项，避免把继承值固定在任务上。
+const effectiveValues = computed(() => ({ ...props.fallbacks, ...props.values }))
 // 每次保存、配置恢复都会换一份选项值：正在输入的字段没被改动就留着草稿
 watch(
-  () => props.values,
+  effectiveValues,
   (next, previous) => {
     passwordDrafts.value = retainDraftsForUnchangedFields(passwordDrafts.value, previous, next)
     inputDrafts.value = retainDraftsForUnchangedFields(inputDrafts.value, previous, next)
@@ -384,7 +388,7 @@ const getDisplayCases = (option: MaaFWOptionInfo) => {
 // 显示的值与运行器同一口径（maafwOptionValues）：单选存的 case 已失效时按默认 case，
 // 输入字段没填时按项目默认值（字符串只认没存或空串，password 和特调声明的例外不回落）
 const getStoredValue = (option: MaaFWOptionInfo): MaaFWTaskOptionValue | undefined =>
-  props.values[option.name]
+  effectiveValues.value[option.name]
 
 const getStringValue = (option: MaaFWOptionInfo) =>
   resolveMaaFWChoiceValue(option, getStoredValue(option))

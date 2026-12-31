@@ -17,7 +17,7 @@ import {
   type MaaFWTaskSnapshot,
 } from '../../shared/types'
 import ScopedOptionsBar from './ScopedOptionsBar.vue'
-import { keepSharedOptions, splitOptions, type MaskedScopes } from './scopedOptions'
+import { keepSharedOptions, splitOptions, taskFallbacks, type MaskedScopes } from './scopedOptions'
 import MaaFWNewBadge from './MaaFWNewBadge.vue'
 import MaaFWQueueContextBar from './MaaFWQueueContextBar.vue'
 import MaaFWQueueEmptyTemplates from './MaaFWQueueEmptyTemplates.vue'
@@ -150,6 +150,7 @@ const controller = computed(() => {
   return (
     controllers.find(item => item.name === context.value?.controller) ??
     (context.value?.preferAdb ? controllers.find(item => item.type === 'Adb') : undefined) ??
+    controllers.find(item => item.type === 'Adb' || item.type === 'Win32') ??
     controllers[0]
   )
 })
@@ -249,6 +250,11 @@ function canMove(index: number, offset: -1 | 1) {
 }
 
 const selectedOptions = computed(() => selectedTask.value?.option ?? [])
+const fallbacks = computed(() =>
+  taskFallbacks(
+    snapshot.value, optionMap.value, resource.value?.option ?? [], controller.value?.option ?? []
+  )
+)
 function taskLabel(id: string) {
   const entry = orderedTasks.value.find(item => item.id === id)
   if (!entry) return nameOf(id)
@@ -263,7 +269,9 @@ const issueIds = computed(() => {
     const violations = findMaaFWCheckboxCountViolations(
       task.option,
       optionMap.value,
-      snapshot.value.taskOptions[id],
+      pretask(id)
+        ? snapshot.value.taskOptions[id]
+        : { ...fallbacks.value, ...snapshot.value.taskOptions[id] },
       { controllerName: controllerName.value, resourceName: resourceName.value }
     )
     if (violations.length > 0) issues.add(id)
@@ -503,8 +511,13 @@ function move(id: string, offset: -1 | 1) {
 }
 
 async function remove(id: string) {
+  const current = snapshot.value
   const next = normalizeTaskSnapshot(
-    { ...snapshot.value, taskOrder: snapshot.value.taskOrder.filter(item => item !== id) },
+    keepSharedOptions(
+      { ...current, taskOrder: current.taskOrder.filter(item => item !== id) },
+      current,
+      preview.value
+    ),
     preview.value,
     { keepMissing: true }
   )
@@ -597,10 +610,12 @@ function applyPreset(name: string) {
     )
     await save(
       {
-        ...next,
+        ...keepSharedOptions(
+          { ...next, resourceOptions: source.resourceOptions, controllerOptions: source.controllerOptions },
+          snapshot.value,
+          preview.value
+        ),
         globalOptions: { ...snapshot.value.globalOptions, ...source.globalOptions },
-        resourceOptions: { ...source.resourceOptions, ...snapshot.value.resourceOptions },
-        controllerOptions: { ...source.controllerOptions, ...snapshot.value.controllerOptions },
       },
       name
     )
@@ -614,7 +629,7 @@ async function replaceQueue(source: MaaFWQueueSource) {
   const next = buildMaaFWQueueReplacement(source, snapshot.value, pretask, passwords.value)
   const clean = preview.value ? splitOptions(next, preview.value, true).snapshot : next
   await save({
-    ...keepSharedOptions(clean, snapshot.value),
+    ...keepSharedOptions(clean, snapshot.value, preview.value),
     globalOptions: snapshot.value.globalOptions,
   })
   selectTask(visibleOrder.value[0] ?? '')
@@ -701,7 +716,8 @@ function applyImportedSnapshot(
   maskedScopes?: MaskedScopes
 ) {
   importedSnapshot.value = {
-    ...value,
+    // 服务端会清空口令的回显。仅从本账号取回尚未确认的旧来源。
+    ...keepSharedOptions(value, snapshot.value, preview.value),
     resourceOptions: restoreMaaFWShellGlobalInputs(
       value.resourceOptions, snapshot.value.resourceOptions, maskedScopes?.resourceOptions
     ),
@@ -884,6 +900,7 @@ function applyImportedSnapshot(
             :entry="selectedEntry"
             :snapshot="snapshot"
             :option-names="selectedOptions"
+            :fallbacks="selectedTask?.entry === 'MXU_PRETASK' ? {} : fallbacks"
             :controller="controllerName"
             :resource="resourceName"
             :save="save"
