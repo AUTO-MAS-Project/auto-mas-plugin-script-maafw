@@ -108,7 +108,7 @@ def split_options(
     snapshot: dict[str, Any],
     interface: MaaFWInterface,
     *,
-    conflicts: dict[str, dict[str, Any]] | None = None,
+    conflicts: set[str] | None = None,
 ) -> dict[str, Any]:
     """旧队列的唯一非空值提升到账号。同名任务选项仍归任务，冲突留给用户处理。"""
     groups = shared_names(interface)
@@ -144,7 +144,7 @@ def split_options(
         # 两层同名时，先确认的一层不能清掉另一层仍需选择的来源。
         if pending and nonempty and any(v != nonempty[0] for v in nonempty):
             if conflicts is not None:
-                conflicts[key] = by_task
+                conflicts.add(key)
             continue
         if nonempty:
             for section in pending:

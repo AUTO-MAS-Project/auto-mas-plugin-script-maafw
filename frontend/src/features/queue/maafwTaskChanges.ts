@@ -16,7 +16,7 @@ export type MaaFWMissingTaskSettingRow = { key: string; label: string; value: st
 
 const displayName = (item: { name: string; label?: string | null }) => item.label || item.name
 
-const describeValue = (
+export const describeValue = (
   value: MaaFWTaskOptionValue,
   option: MaaFWOptionInfo | undefined,
   t: PanelTranslator

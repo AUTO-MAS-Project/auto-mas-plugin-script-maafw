@@ -17,7 +17,10 @@ import {
   type MaaFWTaskSnapshot,
 } from '../../shared/types'
 import ScopedOptionsBar from './ScopedOptionsBar.vue'
-import { keepSharedOptions, splitOptions, taskFallbacks, type MaskedScopes } from './scopedOptions'
+import {
+  keepSharedOptions, occupiedTaskIds, splitOptions, taskFallbacks, wouldLoseCandidates,
+  type MaskedScopes,
+} from './scopedOptions'
 import MaaFWNewBadge from './MaaFWNewBadge.vue'
 import MaaFWQueueContextBar from './MaaFWQueueContextBar.vue'
 import MaaFWQueueEmptyTemplates from './MaaFWQueueEmptyTemplates.vue'
@@ -138,6 +141,14 @@ const snapshot = computed(() =>
     { keepMissing: true }
   )
 )
+
+const conflicts = computed(() =>
+  preview.value ? splitOptions(snapshot.value, preview.value).conflicts : new Map()
+)
+
+function checkQueueChange(removedId?: string) {
+  if (wouldLoseCandidates(conflicts.value, removedId)) throw new Error(t('resolveSharedFirst'))
+}
 
 const selectedTaskId = ref('')
 const templateOpen = ref(false)
@@ -459,7 +470,7 @@ function addTask(path: unknown) {
     const ids = buildMaaFWTaskInstanceIds(
       task.name,
       Math.min(task.repeatCount ?? 1, remaining),
-      next.taskOrder
+      occupiedTaskIds(next)
     )
     const taskOrder = [...next.taskOrder]
     const index = task.entry === 'MXU_PRETASK' ? taskOrder.findIndex(id => !pretask(id)) : -1
@@ -511,13 +522,10 @@ function move(id: string, offset: -1 | 1) {
 }
 
 async function remove(id: string) {
+  checkQueueChange(id)
   const current = snapshot.value
   const next = normalizeTaskSnapshot(
-    keepSharedOptions(
-      { ...current, taskOrder: current.taskOrder.filter(item => item !== id) },
-      current,
-      preview.value
-    ),
+    { ...current, taskOrder: current.taskOrder.filter(item => item !== id) },
     preview.value,
     { keepMissing: true }
   )
@@ -597,6 +605,7 @@ function applyPreset(name: string) {
   return run(async () => {
     const template = presetTemplates.value.find(item => item.preset.name === name)
     if (!template?.queue || template.unavailable) return
+    checkQueueChange()
     if (!(await confirmPresetReplacement())) return
     const { source, queue } = template
     const next = buildProjectPresetAppliedSnapshot(
@@ -612,8 +621,7 @@ function applyPreset(name: string) {
       {
         ...keepSharedOptions(
           { ...next, resourceOptions: source.resourceOptions, controllerOptions: source.controllerOptions },
-          snapshot.value,
-          preview.value
+          snapshot.value
         ),
         globalOptions: { ...snapshot.value.globalOptions, ...source.globalOptions },
       },
@@ -629,7 +637,7 @@ async function replaceQueue(source: MaaFWQueueSource) {
   const next = buildMaaFWQueueReplacement(source, snapshot.value, pretask, passwords.value)
   const clean = preview.value ? splitOptions(next, preview.value, true).snapshot : next
   await save({
-    ...keepSharedOptions(clean, snapshot.value, preview.value),
+    ...keepSharedOptions(clean, snapshot.value),
     globalOptions: snapshot.value.globalOptions,
   })
   selectTask(visibleOrder.value[0] ?? '')
@@ -638,6 +646,7 @@ async function replaceQueue(source: MaaFWQueueSource) {
 
 function applyTemplate(name: string) {
   return run(async () => {
+    checkQueueChange()
     const source = queueTemplates.value.find(template => template.name === name)
     if (!source?.entries.length || !(await confirmQueueReplacement())) return
     await replaceQueue(source)
@@ -716,8 +725,7 @@ function applyImportedSnapshot(
   maskedScopes?: MaskedScopes
 ) {
   importedSnapshot.value = {
-    // 服务端会清空口令的回显。仅从本账号取回尚未确认的旧来源。
-    ...keepSharedOptions(value, snapshot.value, preview.value),
+    ...value,
     resourceOptions: restoreMaaFWShellGlobalInputs(
       value.resourceOptions, snapshot.value.resourceOptions, maskedScopes?.resourceOptions
     ),
@@ -742,6 +750,7 @@ function applyImportedSnapshot(
       :controller="controller"
       :resource="resource"
       :snapshot="snapshot"
+      :conflicts="conflicts"
       :task-label="taskLabel"
       :save="save"
     />
@@ -750,6 +759,7 @@ function applyImportedSnapshot(
         <a-space>
           <ShellQueueImportSection
             :ready="Boolean(preview)"
+            :check-queue-change="checkQueueChange"
             :describe-source="describeSource"
             :replace-queue="replaceQueue"
             @imported="applyImportedSnapshot"

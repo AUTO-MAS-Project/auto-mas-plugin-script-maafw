@@ -18,10 +18,11 @@ registerHooks({
 const { optionDraftKey, retainDraftsForUnchangedFields } = await import(
   '../src/features/queue/optionDrafts.ts'
 )
-const { splitOptions, keepSharedOptions, taskFallbacks } = await import(
+const { splitOptions, keepSharedOptions, occupiedTaskIds, taskFallbacks, wouldLoseCandidates } = await import(
   '../src/features/queue/scopedOptions.ts'
 )
-const { normalizeTaskSnapshot } = await import('../src/features/queue/maafwTaskSnapshot.ts')
+const { normalizeTaskSnapshot, duplicateMaaFWQueuedTask } = await import('../src/features/queue/maafwTaskSnapshot.ts')
+const { buildMaaFWTaskInstanceIds } = await import('../src/features/queue/maafwTaskInstance.ts')
 const { findMaaFWCheckboxCountViolations, effectiveMaaFWInputFieldValue } = await import(
   '../src/features/queue/maafwOptionValues.ts'
 )
@@ -53,7 +54,7 @@ test('资源子选项只存一份，空队列和替换队列保留本账号设�
   assert.deepEqual(hidden.controllerOptions, saved.controllerOptions)
   assert.equal(hidden.taskOptions.start, undefined)
   const empty = normalizeTaskSnapshot({ ...saved, taskOrder: [] }, preview)
-  assert.deepEqual(keepSharedOptions(old, empty, preview).resourceOptions, saved.resourceOptions)
+  assert.deepEqual(keepSharedOptions(old, empty).resourceOptions, saved.resourceOptions)
   old.taskOptions.daily.key.token = 'b'
   const conflict = splitOptions(old, preview)
   assert.deepEqual(conflict.conflicts.get('key').map(o => o.id), ['start', 'daily'])
@@ -62,17 +63,29 @@ test('资源子选项只存一份，空队列和替换队列保留本账号设�
   const pending = normalizeTaskSnapshot({ ...old, taskChecked: { start: false } }, preview)
   const again = normalizeTaskSnapshot({ ...pending, keepUnchecked: true }, preview)
   assert.deepEqual(again.taskOrder, ['daily', 'own'])
-  assert.equal(splitOptions(again, preview).conflicts.get('key').length, 2)
-  const replacement = keepSharedOptions({
-    taskOrder: ['own'], taskChecked: { own: true }, taskOptions: {},
-    resourceOptions: { key: { token: '' } },
-  }, again, preview)
-  assert.deepEqual(replacement.taskOrder, ['own'])
-  assert.equal(splitOptions(replacement, preview).conflicts.get('key').length, 2)
-  assert.equal(replacement.taskOptions.start.speed, undefined)
+  const { conflicts } = splitOptions(again, preview)
+  assert.equal(conflicts.get('key').length, 2)
+  assert.equal(wouldLoseCandidates(conflicts), true)
+  assert.equal(wouldLoseCandidates(conflicts, 'daily'), true)
+  assert.equal(wouldLoseCandidates(conflicts, 'own'), false)
   const resolved = normalizeTaskSnapshot({ ...again, resourceOptions: saved.resourceOptions }, preview)
+  assert.equal(wouldLoseCandidates(splitOptions(resolved, preview).conflicts), false)
   assert.equal(resolved.taskOptions.start, undefined)
   assert.deepEqual(resolved.resourceOptions, saved.resourceOptions)
+
+  const id = 'daily__MAS_DUP__2'
+  const duplicate = normalizeTaskSnapshot({
+    taskOrder: ['daily', id], taskChecked: { daily: false },
+    taskOptions: { daily: { speed: { ms: '10' } }, [id]: { speed: { ms: '20' } } },
+  }, preview)
+  assert.deepEqual(duplicate.pendingSharedTaskIds, ['daily'])
+  const added = buildMaaFWTaskInstanceIds('daily', 2, occupiedTaskIds(duplicate))
+  assert.equal(new Set(['daily', id, ...added]).size, 4)
+  const copy = duplicateMaaFWQueuedTask(duplicate, id, 'daily')
+  assert.notEqual(copy.taskId, 'daily')
+  const after = normalizeTaskSnapshot(copy.snapshot, preview)
+  assert.deepEqual(after.taskOptions.daily.speed, { ms: '10' })
+  assert.equal(splitOptions(after, preview).conflicts.has('speed'), true)
 })
 
 test('任务编辑使用当前资源和控制器的有效值，不把继承值写成局部覆盖', () => {

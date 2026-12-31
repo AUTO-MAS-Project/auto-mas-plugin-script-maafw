@@ -4,6 +4,7 @@
   "plugins.maafw_adapter.panel.resourceSettings": "Resource settings",
   "plugins.maafw_adapter.panel.controllerSettings": "Controller settings",
   "plugins.maafw_adapter.panel.optionConflict": "Review needed",
+  "plugins.maafw_adapter.panel.resolveSharedFirst": "Resolve pending values in the corresponding resource or controller settings first.",
   "plugins.maafw_adapter.panel.chooseOptionSource": "Tasks have different saved values. Choose a source task for each option to share its value across this account.",
   "plugins.maafw_adapter.panel.invalidSharedOption": "Check the number of selections for {name}.",
   "plugins.maafw_adapter.panel.saveFailed": "Failed to save changes.",

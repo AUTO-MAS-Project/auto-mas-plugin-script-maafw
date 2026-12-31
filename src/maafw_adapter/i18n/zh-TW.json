@@ -4,6 +4,7 @@
   "plugins.maafw_adapter.panel.resourceSettings": "資源包設定",
   "plugins.maafw_adapter.panel.controllerSettings": "控制器設定",
   "plugins.maafw_adapter.panel.optionConflict": "待處理",
+  "plugins.maafw_adapter.panel.resolveSharedFirst": "請先在對應的資源包或控制器設定中確認待處理的值。",
   "plugins.maafw_adapter.panel.chooseOptionSource": "舊任務儲存了不同的值。請選擇要沿用的任務，儲存後此帳號將共用所選值。",
   "plugins.maafw_adapter.panel.invalidSharedOption": "請檢查「{name}」的勾選數量。",
   "plugins.maafw_adapter.panel.saveFailed": "儲存失敗",

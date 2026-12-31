@@ -4,6 +4,7 @@
   "plugins.maafw_adapter.panel.resourceSettings": "Ressourcenpaket",
   "plugins.maafw_adapter.panel.controllerSettings": "Controller",
   "plugins.maafw_adapter.panel.optionConflict": "Auswahl nötig",
+  "plugins.maafw_adapter.panel.resolveSharedFirst": "Bitte zuerst die offenen Werte in den zugehörigen Ressourcen- oder Controller-Einstellungen bestätigen.",
   "plugins.maafw_adapter.panel.chooseOptionSource": "Die gespeicherten Werte unterscheiden sich. Wähle je Option die Aufgabe aus, deren Wert für dieses Konto gelten soll.",
   "plugins.maafw_adapter.panel.invalidSharedOption": "Prüfe die Anzahl der ausgewählten Einträge für „{name}“.",
   "plugins.maafw_adapter.panel.saveFailed": "Änderungen konnten nicht gespeichert werden.",

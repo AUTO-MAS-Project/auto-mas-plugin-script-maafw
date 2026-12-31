@@ -6,7 +6,7 @@ import type {
   MaaFWTaskSnapshot,
 } from '../../shared/types'
 import { migrateMaaFWGlobalOptions, withoutMaaFWGlobalOnlyOptions } from './maafwGlobalOptions'
-import { splitOptions, type Candidates } from './scopedOptions'
+import { occupiedTaskIds, splitOptions, type Candidates } from './scopedOptions'
 
 /** 实例显示名的最大长度（重命名输入框的上限） */
 export const MAAFW_TASK_LABEL_MAX_LENGTH = 40
@@ -160,7 +160,7 @@ export const duplicateMaaFWQueuedTask = (
 ): { snapshot: MaaFWTaskSnapshot; taskId: string } | null => {
   const index = snapshot.taskOrder.indexOf(taskId)
   if (index < 0) return null
-  const newTaskId = buildMaaFWTaskInstanceId(taskName, new Set(snapshot.taskOrder))
+  const newTaskId = buildMaaFWTaskInstanceId(taskName, occupiedTaskIds(snapshot))
   const taskOrder = [...snapshot.taskOrder]
   taskOrder.splice(index + 1, 0, newTaskId)
   const taskOptions = { ...snapshot.taskOptions }

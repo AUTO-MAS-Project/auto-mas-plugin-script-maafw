@@ -60,7 +60,7 @@ from maafw_interface.interface.task_config import (
 from maafw_interface.native.layout import view_dir
 
 from .api_reply import MaaFWApiReply
-from .scoped_options import SCOPES, account_interface, shared_names, split_options
+from .scoped_options import SCOPES, account_interface, split_options
 from .services import client
 from .shell_instances import (
     ShellImportPlan,
@@ -483,31 +483,25 @@ async def apply_shell_instance_to_user(
         context.interface,
     )
     try:
-        conflicts: dict[str, dict[str, Any]] = {}
+        conflicts: set[str] = set()
         current = split_options(
             _stored_snapshot(user), context.interface, conflicts=conflicts
         )
-        for key, names in shared_names(context.interface).items():
-            recorded = {
-                k: v
-                for k, v in plan.recorded_shared_options.items()
-                if k in names and k not in conflicts
-            }
-            if recorded or key in current:
-                plan.snapshot[key] = _merge_global_options(
-                    current.get(key, {}), recorded
-                )
-        # 覆盖队列不能替用户做跨层确认。保留原账号的候选值，但不把旧任务加入新队列。
         if conflicts:
-            hidden = set()
-            queued = set(plan.snapshot["taskOrder"])
-            for name, choices in conflicts.items():
-                for task_id, value in choices.items():
-                    plan.snapshot["taskOptions"].setdefault(task_id, {})[name] = value
-                    if task_id not in queued:
-                        hidden.add(task_id)
-            if hidden:
-                plan.snapshot["pendingSharedTaskIds"] = sorted(hidden)
+            result.error = "请先在账号的资源包或控制器设置中确认待处理的值。"
+            return MaaFWApiReply(data={"result": result})
+        for key in SCOPES:
+            existing = current.get(key, {})
+            # 同一字段有多个外壳值时，不能用旧值替用户选择，也不能丢掉未导入的口令。
+            if overlap := plan.shared_conflicts & existing.keys():
+                result.error = (
+                    f"请先在外壳中统一以下选项的值再导入：{'、'.join(sorted(overlap))}"
+                )
+                return MaaFWApiReply(data={"result": result})
+            if existing:
+                plan.snapshot[key] = _merge_global_options(
+                    existing, plan.snapshot.get(key, {})
+                )
         await Config.update_user(script_id, user_id, {"Task": _task_update(plan)})
         stored = _stored_snapshot(user)
     except Exception as exc:  # noqa: BLE001 - 脚本运行中等情况会拒绝写入

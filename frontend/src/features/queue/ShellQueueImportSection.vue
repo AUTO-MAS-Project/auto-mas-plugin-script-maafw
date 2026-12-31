@@ -19,6 +19,7 @@ import { queuePanelKey } from './queuePanel'
 
 const props = defineProps<{
   ready: boolean
+  checkQueueChange: () => void
   describeSource: (snapshot: MaaFWTaskSnapshot) => MaaFWQueueSource
   /** 替换当前队列，返回实际导入的任务数 */
   replaceQueue: (source: MaaFWQueueSource) => Promise<number>
@@ -130,6 +131,7 @@ function apply() {
   if (!canApply.value) return
   applying.value = true
   return run(async () => {
+      props.checkQueueChange()
       if (sourceKind.value === 'users' && pickedUser.value) {
         const count = await props.replaceQueue(pickedUser.value)
         panel.notify('success', t('shellQueueImportDone', { count }))

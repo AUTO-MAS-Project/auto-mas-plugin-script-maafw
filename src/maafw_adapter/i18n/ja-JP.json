@@ -4,6 +4,7 @@
   "plugins.maafw_adapter.panel.resourceSettings": "リソース設定",
   "plugins.maafw_adapter.panel.controllerSettings": "コントローラー設定",
   "plugins.maafw_adapter.panel.optionConflict": "要確認",
+  "plugins.maafw_adapter.panel.resolveSharedFirst": "先に該当するリソースまたはコントローラーの設定で保留中の値を確認してください。",
   "plugins.maafw_adapter.panel.chooseOptionSource": "タスクごとに保存値が異なります。各項目で値を引き継ぐタスクを選択してください。保存後、このアカウントで共有されます。",
   "plugins.maafw_adapter.panel.invalidSharedOption": "「{name}」の選択数を確認してください。",
   "plugins.maafw_adapter.panel.saveFailed": "保存に失敗しました。",

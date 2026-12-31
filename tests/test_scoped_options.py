@@ -9,6 +9,7 @@ from maafw_interface.interface.password_values import snapshot_sealed_values
 from maafw_interface.runner.run_plan import build_maafw_run_plan
 
 from maafw_adapter import scoped_options as scopes
+from maafw_adapter.shell_instances import ShellInstance, ShellTask, plan_instance_import
 
 
 @pytest.fixture
@@ -86,6 +87,48 @@ def test_shared_input_reaches_all_runs_and_preserves_task_override(
     assert raw == legacy()
     inactive = scopes.expand_options(raw, interface, "Android", "C")
     assert not inactive["taskOptions"]["Daily"]
+
+
+@pytest.mark.parametrize("source", ["MXU", "MFW-PyQt6"])
+def test_shell_shared_values_use_only_recorded_fields(tmp_path, interface, source):
+    def task(name, ms):
+        value = {"ms": ms}
+        if source == "MXU":
+            value = {"type": "input", "values": value}
+        return ShellTask(name, raw_options={"Delay": value})
+
+    instance = ShellInstance(
+        "1",
+        "example",
+        source,
+        tasks=[task("Start", "50"), ShellTask("Daily"), task("Custom", "90")],
+    )
+    plan = plan_instance_import(instance, interface)
+    assert plan.snapshot["controllerOptions"] == {"Delay": {"ms": "50"}}
+    assert not plan.shared_conflicts
+    run = build_maafw_run_plan(
+        tmp_path,
+        interface,
+        controller_name="PC",
+        resource_name="C",
+        task_snapshot=scopes.expand_options(plan.snapshot, interface, "PC", "C"),
+    )
+    assert [task.pipelineOverride["Click"]["post_delay"] for task in run.tasks] == [
+        50,
+        50,
+        90,
+    ]
+    instance.tasks[1] = task("Start", "20")
+    pending = plan_instance_import(instance, interface)
+    assert pending.shared_conflicts == {"Delay"}
+    assert "controllerOptions" not in pending.snapshot
+    assert [v["Delay"]["ms"] for v in pending.snapshot["taskOptions"].values()] == [
+        "50",
+        "20",
+        "90",
+    ]
+    instance.tasks = [ShellTask("Start"), task("Custom", "90")]
+    assert "controllerOptions" not in plan_instance_import(instance, interface).snapshot
 
 
 def test_conflict_keeps_originals_until_confirmed_and_never_enters_templates(interface):

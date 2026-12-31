@@ -12,6 +12,16 @@ export type Values = Record<string, MaaFWTaskOptionValue>
 export type MaskedScopes = Partial<Record<Scope, Record<string, string[]>>>
 export type Candidates = Map<string, { id: string; value: MaaFWTaskOptionValue }[]>
 
+// 未勾选的旧任务可能仍是共享设置的来源，新增和复制都不能复用它的编号。
+export function occupiedTaskIds(snapshot: MaaFWTaskSnapshot) {
+  return new Set([...snapshot.taskOrder, ...(snapshot.pendingSharedTaskIds ?? [])])
+}
+
+export function wouldLoseCandidates(conflicts: Candidates, removedId?: string) {
+  if (removedId === undefined) return conflicts.size > 0
+  return [...conflicts.values()].some(items => items.some(item => item.id === removedId))
+}
+
 /** 与 expand_options 对齐。全局值由运行器独立处理，不能当作同名任务选项的缺省值。 */
 export function taskFallbacks(
   snapshot: MaaFWTaskSnapshot,
@@ -48,7 +58,7 @@ export function splitOptions(
   const own = new Map(preview.tasks.map(t => [t.name, t]))
   const copy = { ...snapshot, taskOptions: { ...snapshot.taskOptions } }
   const legacy: Candidates = new Map()
-  for (const id of new Set([...snapshot.taskOrder, ...(snapshot.pendingSharedTaskIds ?? [])])) {
+  for (const id of occupiedTaskIds(snapshot)) {
     const task = own.get(resolveMaaFWTaskName(id, own))
     if (!task || task.entry === 'MXU_PRETASK' || !snapshot.taskOptions[id]) continue
     const local = closure(task.option ?? [])
@@ -92,33 +102,15 @@ export function splitOptions(
   return { snapshot: copy, conflicts }
 }
 
-/** 替换队列或删除任务时，未确认的旧值仍属于本账号。只留冲突字段，不恢复被删的任务。 */
+/** 预设只补充本账号尚未设置的值。 */
 export function keepSharedOptions(
   next: MaaFWTaskSnapshot,
-  current: MaaFWTaskSnapshot,
-  preview: MaaFWInterfacePreviewData | null
+  current: MaaFWTaskSnapshot
 ): MaaFWTaskSnapshot {
-  const result: MaaFWTaskSnapshot = {
-    ...next,
-    taskOptions: { ...next.taskOptions },
-  }
-  const conflicts = preview ? splitOptions(current, preview).conflicts : new Map() as Candidates
+  const result = { ...next }
   for (const key of ['resourceOptions', 'controllerOptions'] as const) {
-    const values = { ...next[key] }
-    // 预设的默认值不能代替用户确认。
-    for (const name of conflicts.keys()) delete values[name]
-    Object.assign(values, current[key])
+    const values = { ...next[key], ...current[key] }
     if (Object.keys(values).length) result[key] = values
-    else delete result[key]
   }
-  const queued = new Set(next.taskOrder)
-  const hidden = new Set(next.pendingSharedTaskIds)
-  for (const [name, choices] of conflicts) {
-    for (const { id, value } of choices) {
-      result.taskOptions[id] = { ...result.taskOptions[id], [name]: value }
-      if (!queued.has(id)) hidden.add(id)
-    }
-  }
-  if (hidden.size) result.pendingSharedTaskIds = [...hidden]
   return result
 }

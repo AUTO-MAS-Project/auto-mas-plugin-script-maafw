@@ -12,10 +12,11 @@ import type {
   MaaFWTaskSnapshot,
 } from '../../shared/types'
 import { collectOptionClosure } from './maafwGlobalOptions'
+import { describeValue } from './maafwTaskChanges'
 import { isMaaFWOptionActiveFor, findMaaFWCheckboxCountViolations } from './maafwOptionValues'
 import { provideOptionDrafts } from './optionDrafts'
 import { useMaaFWAssets } from './queuePanel'
-import { splitOptions, type Scope, type Values } from './scopedOptions'
+import type { Candidates, Scope, Values } from './scopedOptions'
 import TaskOptions from './TaskOptions.vue'
 
 const props = defineProps<{
@@ -23,6 +24,7 @@ const props = defineProps<{
   resource?: MaaFWResourceInfo
   controller?: MaaFWControllerInfo
   snapshot: MaaFWTaskSnapshot
+  conflicts: Candidates
   taskLabel: (id: string) => string
   save: (next: MaaFWTaskSnapshot) => Promise<void>
 }>()
@@ -53,7 +55,6 @@ const context = computed(() => ({
   controllerName: props.controller?.name ?? '',
   resourceName: props.resource?.name ?? '',
 }))
-const conflicts = computed(() => splitOptions(props.snapshot, props.preview).conflicts)
 const groups = computed(() => {
   const { controllerName, resourceName } = context.value
   const group = (key: Scope, title: string, names: string[], subtitle: string) => {
@@ -62,16 +63,19 @@ const groups = computed(() => {
       return option && option.type !== 'hotkey' &&
         isMaaFWOptionActiveFor(option, controllerName, resourceName)
     })
-    const keys = collectOptionClosure(options.value, roots)
-    const pending = key === 'globalOptions'
-      ? []
-      : [...conflicts.value].filter(([name]) =>
-        keys.has(name) && !Object.hasOwn(props.snapshot[key] ?? {}, name)
-      )
+    // 旧队列也可能在其他资源包或控制器下留下冲突。无需切换托管即可确认来源。
+    const pending = []
+    if (key !== 'globalOptions' && props.conflicts.size) {
+      const owners = key === 'resourceOptions' ? props.preview.resources : props.preview.controllers
+      const keys = collectOptionClosure(options.value, owners.flatMap(item => item.option ?? []))
+      for (const entry of props.conflicts) {
+        if (keys.has(entry[0]) && !Object.hasOwn(props.snapshot[key] ?? {}, entry[0])) pending.push(entry)
+      }
+    }
     const invalid = findMaaFWCheckboxCountViolations(
       roots, options.value, props.snapshot[key], context.value
     )
-    return { key, title: t(title), roots, subtitle, pending, invalid }
+    return { key, title: t(title), roots, subtitle: pending.length ? '' : subtitle, pending, invalid }
   }
   return [
     group('globalOptions', 'globalSettings', props.preview.globalOption, t('maafwGlobalOptionsHint')),
@@ -79,7 +83,7 @@ const groups = computed(() => {
       props.resource?.label || resourceName),
     group('controllerOptions', 'controllerSettings', props.controller?.option ?? [],
       props.controller?.label || controllerName),
-  ].filter(item => item.roots.length)
+  ].filter(item => item.roots.length || item.pending.length)
 })
 const active = computed(() => groups.value.find(group => group.key === scope.value))
 const unresolved = computed(() =>
@@ -160,12 +164,15 @@ async function submit() {
             v-bind="selectPopup"
             :placeholder="t('pleaseChoose')"
             :disabled="disabled || submitting"
-            :options="choices.map(({ id }, index) => ({ label: taskLabel(id), value: index }))"
+            :options="choices.map(({ id, value }, index) => ({
+              label: taskLabel(id) + ' · ' + describeValue(value, options.get(name), t),
+              value: index,
+            }))"
             @change="(index: number) => edit({ ...draft, [name]: choices[index].value })"
           />
         </label>
       </div>
-      <div v-if="!unresolved" @input="changed = true">
+      <div v-if="!unresolved && active.roots.length" @input="changed = true">
         <TaskOptions
           :names="active.roots"
           :options="preview.options"
