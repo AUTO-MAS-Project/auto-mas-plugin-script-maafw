@@ -2,17 +2,54 @@
 {"display_name_i18n":{"de_DE":"MFW-Adapter","sv_SE":"MFW-adapter","zh_TW":"MFW 專項","zh_CN":"MFW 专项","en":"MFW Adapter","ja":"MFW アダプター"},"description_i18n":{"de_DE":"Führt beliebige MaaFramework-Projekte mit einer interface.json aus.","sv_SE":"Kör valfria MaaFramework-projekt som har en interface.json.","zh_TW":"執行任何帶 interface.json 的 MaaFramework 專案","zh_CN":"运行任何带 interface.json 的 MaaFramework 项目","en":"Run any MaaFramework project that ships an interface.json","ja":"interface.json を備えた MaaFramework プロジェクトを実行します"},"tags_i18n":{"de_DE":["Skriptadapter"],"sv_SE":["Skriptadapter"],"zh_TW":["腳本轉接"],"zh_CN":["脚本适配"],"en":["Script adapter"],"ja":["スクリプト"]}}
 -->
 
-# AUTO-MAS MaaFW Adapter
+<h1 align="center">AUTO-MAS · MFW 专项</h1>
+
+<p align="center">把带有 interface.json 的 MaaFramework 项目接入 AUTO-MAS。</p>
+
+<p align="center">
+  <a href="https://github.com/AUTO-MAS-Project/auto-mas-plugin-script-maafw/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/AUTO-MAS-Project/auto-mas-plugin-script-maafw?style=flat-square"></a>
+  <a href="https://github.com/AUTO-MAS-Project/auto-mas-plugin-script-maafw/forks"><img alt="Forks" src="https://img.shields.io/github/forks/AUTO-MAS-Project/auto-mas-plugin-script-maafw?style=flat-square"></a>
+  <a href="https://github.com/AUTO-MAS-Project/auto-mas-plugin-script-maafw/commits/main"><img alt="最近提交" src="https://img.shields.io/github/last-commit/AUTO-MAS-Project/auto-mas-plugin-script-maafw?style=flat-square"></a>
+  <a href="https://github.com/AUTO-MAS-Project/auto-mas-plugin-script-maafw/graphs/contributors"><img alt="贡献人数" src="https://img.shields.io/github/contributors/AUTO-MAS-Project/auto-mas-plugin-script-maafw?style=flat-square"></a>
+  <a href="https://github.com/AUTO-MAS-Project/auto-mas-plugin-script-maafw/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/AUTO-MAS-Project/auto-mas-plugin-script-maafw/ci.yml?style=flat-square"></a>
+  <a href="https://pypi.org/project/auto-mas-maafw-adapter/"><img alt="PyPI" src="https://img.shields.io/pypi/v/auto-mas-maafw-adapter?style=flat-square"></a>
+  <a href="https://github.com/AUTO-MAS-Project/auto-mas-plugin-script-maafw/blob/main/LICENSE"><img alt="许可证" src="https://img.shields.io/github/license/AUTO-MAS-Project/auto-mas-plugin-script-maafw?style=flat-square"></a>
+</p>
+
+<!-- maintainers:start -->
+**主要负责人**　[@qiyinxi](https://github.com/qiyinxi)
+<!-- maintainers:end -->
+
+## 功能介绍
+
+导入带有 `interface.json` 的项目后，可以选择控制器、添加账号并编辑各自的任务队列。如果项目已有外壳实例，还可从实例导入账号或覆盖队列。
+
+## 首次使用
+
+1. 在插件中心启用 MFW 专项和 MFW 项目更新服务。
+2. 新建 MFW 托管，选择项目目录，检查能否识别项目和控制器。
+3. 为控制器绑定设备，在账号页添加任务并保存队列。使用已有外壳实例时，先核对来源再覆盖队列。
+
+## 问题反馈
+
+遇到问题或有功能建议，请前往 [AUTO-MAS 主仓 Issues](https://github.com/AUTO-MAS-Project/AUTO-MAS/issues) 反馈。
+
+## 参与贡献
+
+先阅读[插件开发与调试](https://doc.auto-mas.top/developer/plugins/fundamentals/develop.html)。插件源码位于 [src](https://github.com/AUTO-MAS-Project/auto-mas-plugin-script-maafw/tree/main/src)，SDK 和第三方依赖见 [pyproject.toml](https://github.com/AUTO-MAS-Project/auto-mas-plugin-script-maafw/blob/main/pyproject.toml)。历次更新见[更新日志](https://github.com/AUTO-MAS-Project/auto-mas-plugin-script-maafw/blob/main/CHANGELOG.md)。
+
+<details>
+<summary>开发、测试与发布说明</summary>
 
 通用 MFW 专项插件负责运行 `MaaFWConfig` 托管。项目接口统一使用 `/api/plugin/maafw_adapter/maafw` 前缀，提供项目检查 `/project/detect`、列出外壳实例 `/shell-instances`、导入账号 `/shell-instances/import` 和覆盖队列 `/shell-instances/apply`。列出实例和导入账号保留原有的 MCP 工具名。
 
 覆盖队列成功后，`data.snapshot` 返回账号提交后的队列，口令和密文显示为空串。`data.maskedGlobalInputs` 按选项名列出已隐藏的非空全局字段名。面板再次保存时从当前账号保留这些值，其他空串按用户清空处理。
 
-## 依赖
+### 依赖
 
-本轮面向 `auto-mas-core==5.10.0b2.dev6`。`auto-mas-maafw-interface` 提供项目解析、原生库识别与专项共用代码。`auto-mas-maafw-project-update` 统一管理项目视图、更新、环境和执行进程。依赖版本见 [pyproject.toml](pyproject.toml)。
+`auto-mas-maafw-interface` 提供项目解析、原生库识别与专项共用代码。`auto-mas-maafw-project-update` 统一管理项目视图、更新、环境和执行进程。依赖版本见 [pyproject.toml](pyproject.toml)。
 
-## 做法
+### 执行与配置
 
 宿主派发账号并管理配置锁和设备订阅。专项通过本轮的设备句柄控制游戏，按账号记录历史。Windows 支持启动绑定设备或仅连接已有窗口，启动参数由游戏适配插件管理。OBS 失败回放默认关闭，只在主桌面按需请求。
 
@@ -25,17 +62,17 @@
 - 项目操作通过插件服务调用，环境与运行计划只接收可序列化的参数。
 - 任务提示统一调用宿主任务基类的 `send_notice()`。通知任务基类和统计通知格式经 `auto_mas_core.host.core_notify_lifecycle`、`core_notify_formats_maafw` 取得。
 
-## 开发与测试
+### 开发与测试
 
 本地联调时把本仓库以目录联接放到联调宿主的 `plugins/maafw_adapter`。准备好配套宿主、SDK 和插件依赖后，运行 `python -m pytest tests` 验证配置集合信号、整页面板和 wheel 内容。
 
-### MaaFW 家族队列组件基准（P2-MAAFW-01）
+#### MaaFW 家族队列组件基准（P2-MAAFW-01）
 
 以下 13 件组件以 MaaFW-Adapter 提交 `fd2c4bc9ebd2dd6c3b6a6d2f532cb0223cd4f060` 中的实现为准。文件都在 `frontend/src/features/queue/`。[固定版本的组件源码](https://github.com/AUTO-MAS-Project/auto-mas-plugin-script-maafw/tree/fd2c4bc9ebd2dd6c3b6a6d2f532cb0223cd4f060/frontend/src/features/queue) · [宿主架构 §16.3](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/b4f21ec31ad08c65e2b1e240fdceb9fd5ad1cd81/docs/plugin/frontend-architecture.md#L781)
 
 队列页通过 `queuePanelKey` 注入宿主的 `PluginPanelContext`。子组件用 `panelTranslator` 读插件词表，通过 `useMaaFWAssets` 解析项目资源。应用模板和修改队列由页面处理，子组件交回事件或调用页面传入的 `save`。
 
-#### 近档直接搬用
+##### 近档直接搬用
 
 | 组件 | 接入时核对 |
 | --- | --- |
@@ -45,7 +82,7 @@
 | `MaaFWGlobalOptionsPanel` | 把 `preview.globalOption`、选项值、控制器、资源和异步 `save` 传给 `TaskOptions`。禁用状态由 `TaskOptions` 读取所在页的操作反馈。 |
 | `MaaFWQueueCard` | 区分 `preset` 和 `template`，组合说明和任务标签。调用方通过 `actions` 插槽提供按钮及禁用条件。 |
 
-#### 中档适配调用签名
+##### 中档适配调用签名
 
 | 组件 | MaaFW 基准接口与接入点 |
 | --- | --- |
@@ -54,7 +91,7 @@
 | `MaaFWOptionNotes` | 接收 `option: MaaFWOptionInfo` 与 `value: MaaFWTaskOptionValue \| undefined`，只读显示选中项、选项说明和多选数量约束。将两仓传入的 `panel` 接入队列上下文，说明图片通过同一上下文解析。 |
 | `MaaFWQueueTaskRow` | 用 `entry: MaaFWQueueEntry` 提供名称、序号及缺失状态，取代调用方拆传的字段。保留选择、跳过、禁用、移动能力、选项异常、`weekdays: number[] \| null` 和可选 `iconUrl`。事件为 `select`、`openMenu`、`toggleChecked`、`move(-1 \| 1)`、`delete`，由父组件关联任务 ID。 |
 
-#### 远档按件对照
+##### 远档按件对照
 
 | 后续编号 | 组件 | 对照基准 |
 | --- | --- | --- |
@@ -64,3 +101,34 @@
 | P2-MAAFW-07 | `MaaFWTaskConfigPanel` | 当前任务、已缺失任务、运行日和选项保存。 |
 
 远档逐件对照三仓和 v5.9.0 的可见行为。按对应任务确认搬家带来的偏差，以及各专项原有的行为差异。
+
+</details>
+
+## 关于
+
+### 特别鸣谢
+
+- 感谢 [MaaFramework](https://github.com/MaaXYZ/MaaFramework) 开发者维护项目接口规范、运行库和控制器。
+- 感谢 [AUTO-MAS-MaaFW](https://github.com/AUTO-MAS-Project/AUTO-MAS-MaaFW) 开发者提供共享的项目管理和运行服务。
+
+### 贡献者
+
+感谢以下贡献者对本项目做出的贡献
+
+<a href="https://github.com/AUTO-MAS-Project/auto-mas-plugin-script-maafw/graphs/contributors">
+
+  <img src="https://contrib.rocks/image?repo=AUTO-MAS-Project/auto-mas-plugin-script-maafw" />
+
+</a>
+
+### Star History
+
+[![仓库 Star 趋势](https://api.star-history.com/chart?repos=AUTO-MAS-Project/auto-mas-plugin-script-maafw&type=date)](https://www.star-history.com/?repos=AUTO-MAS-Project/auto-mas-plugin-script-maafw&type=date)
+
+### 官方社区
+
+欢迎加入 AUTO-MAS 项目组官方社群！
+
+- QQ 交流群：[957750551](https://qm.qq.com/q/bd9fISNoME)
+- QQ 开发者交流群：[1094208135](https://qm.qq.com/q/MJYbfjwScM)
+- Telegram：[@AUTO_MAS_top](https://t.me/AUTO_MAS_top)
