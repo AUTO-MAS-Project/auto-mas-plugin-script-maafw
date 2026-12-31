@@ -27,6 +27,8 @@
 
 ## 开发与测试
 
+用户可见的改动请在 [changelog.d](changelog.d/README.md) 新增一条碎片，不直接改根更新日志。发版 PR 提升版本后运行 `python scripts/changelog.py collect`；合并后仍由维护者按原办法推送版本标签发布。
+
 本地联调时把本仓库以目录联接放到联调宿主的 `plugins/maafw_adapter`。准备好配套宿主、SDK 和插件依赖后，运行 `python -m pytest tests` 验证配置集合信号、整页面板和 wheel 内容。
 
 ### MaaFW 家族队列组件基准（P2-MAAFW-01）

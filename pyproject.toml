@@ -24,7 +24,7 @@ dependencies = [
 ]
 
 [project.urls]
-Changelog = "https://github.com/AUTO-MAS-Project/auto-mas-plugin-script-maafw/blob/master/CHANGELOG.md"
+Changelog = "https://github.com/AUTO-MAS-Project/auto-mas-plugin-script-maafw/blob/main/CHANGELOG.md"
 Homepage = "https://github.com/AUTO-MAS-Project/auto-mas-plugin-script-maafw"
 Repository = "https://github.com/AUTO-MAS-Project/auto-mas-plugin-script-maafw"
 Documentation = "https://github.com/AUTO-MAS-Project/auto-mas-plugin-script-maafw/blob/master/README.md"
