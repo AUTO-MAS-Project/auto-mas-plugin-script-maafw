@@ -1,4 +1,11 @@
 {
+  "plugins.maafw_adapter.panel.inheritedOptions": "继承的设置",
+  "plugins.maafw_adapter.panel.globalSettings": "全局设置",
+  "plugins.maafw_adapter.panel.resourceSettings": "资源包设置",
+  "plugins.maafw_adapter.panel.controllerSettings": "控制器设置",
+  "plugins.maafw_adapter.panel.optionConflict": "待处理",
+  "plugins.maafw_adapter.panel.chooseOptionSource": "旧任务中保存了不同的值。请选择要沿用的任务，保存后本账号将共用所选值。",
+  "plugins.maafw_adapter.panel.invalidSharedOption": "请检查「{name}」的勾选数量。",
   "plugins.maafw_adapter.panel.saveFailed": "保存失败",
   "plugins.maafw_adapter.panel.unsupportedController": "· 建议使用原 UI",
   "plugins.maafw_adapter.panel.checkboxMin": "至少选择 {count} 项",

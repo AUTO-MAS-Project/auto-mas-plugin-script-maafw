@@ -37,6 +37,7 @@ from .api import (
     list_maafw_shell_instances,
 )
 from .config import MaaFWConfig
+from .scoped_options import account_interface, queue_only
 from .services import (
     ENV_PREPARE,
     PLUGIN_ID,
@@ -118,7 +119,9 @@ async def _root(script: MaaFWConfig) -> Path:
 
 
 def _read_preview(root: Path):
-    return build_interface_preview_data(root, load_interface_model_cached(root))
+    return build_interface_preview_data(
+        root, account_interface(load_interface_model_cached(root))
+    )
 
 
 def _has_project(script: MaaFWConfig) -> bool:
@@ -348,13 +351,15 @@ async def game_package(script: ScriptPanel, payload: PackageIn):
 async def other_queues(script: UserPanel, user_id: UUID):
     root = await _root(script)
     interface = await asyncio.to_thread(load_interface_model_cached, root)
-    fields = password_input_names(interface)
+    fields = password_input_names(account_interface(interface))
     await Config.get_user(str(script.uid), None)
     queues = []
     for uid, user in script.users.items():
         if uid == user_id:
             continue
-        snapshot = public_queue_snapshot(json.loads(user.Task.TaskSnapshot), fields)
+        snapshot = public_queue_snapshot(
+            queue_only(json.loads(user.Task.TaskSnapshot), interface), fields
+        )
         queues.append({"id": uid, "name": user.info.name, "snapshot": snapshot})
     return queues
 
@@ -378,9 +383,11 @@ async def save_templates(script: UserPanel, payload: SaveTemplatesIn):
     if payload.templates:
         root = await _root(script)
         interface = await asyncio.to_thread(load_interface_model_cached, root)
-        fields = password_input_names(interface)
+        fields = password_input_names(account_interface(interface))
         for template in payload.templates:
-            snapshot = public_queue_snapshot(template.snapshot, fields)
+            snapshot = public_queue_snapshot(
+                queue_only(template.snapshot, interface), fields
+            )
             templates.append({"name": template.name, "snapshot": snapshot})
     # 在准备数据后核对现值并提交，避免覆盖另一个账号刚改的模板。
     ticket = await script.try_lock_x(cascade=False)

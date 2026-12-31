@@ -6,6 +6,7 @@ import type {
   MaaFWTaskSnapshot,
 } from '../../shared/types'
 import { migrateMaaFWGlobalOptions, withoutMaaFWGlobalOnlyOptions } from './maafwGlobalOptions'
+import { splitOptions } from './scopedOptions'
 
 /** 实例显示名的最大长度（重命名输入框的上限） */
 export const MAAFW_TASK_LABEL_MAX_LENGTH = 40
@@ -234,15 +235,18 @@ export const normalizeTaskSnapshot = (
     preview
   )
 
-  return {
+  const result: MaaFWTaskSnapshot = {
     taskOrder: queuedOrder,
     taskChecked,
     taskOptions,
+    ...(parsed.resourceOptions ? { resourceOptions: parsed.resourceOptions } : {}),
+    ...(parsed.controllerOptions ? { controllerOptions: parsed.controllerOptions } : {}),
     ...(keepUnchecked ? { keepUnchecked: true as const } : {}),
     ...(Object.keys(globalOptions).length > 0 ? { globalOptions } : {}),
     ...taskLabelsField(pickMaaFWTaskLabels(parsed.taskLabels, queuedTaskIds)),
     ...taskSchedulesField(pickMaaFWTaskSchedules(parsed.taskSchedules, queuedTaskIds)),
   }
+  return preview ? splitOptions(result, preview).snapshot : result
 }
 
 export const maafwWeekdaysSelectAllState = (days: readonly number[]): 'all' | 'partial' | 'none' =>

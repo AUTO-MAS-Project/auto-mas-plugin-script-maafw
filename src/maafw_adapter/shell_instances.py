@@ -143,6 +143,9 @@ class ShellImportPlan:
     recorded_global_options: dict[str, MaaFWTaskOptionValue] = field(
         default_factory=dict
     )
+    recorded_shared_options: dict[str, MaaFWTaskOptionValue] = field(
+        default_factory=dict
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -704,6 +707,7 @@ def plan_instance_import(
         # 同一个选项在嵌套分支里可能出现多次（MFW-PyQt6 的 branches），同样的跳过只记一次
         skipped=list(dict.fromkeys(skipped)),
         recorded_global_options=recorded_global_options,
+        recorded_shared_options=task_shared_values,
     )
 
 

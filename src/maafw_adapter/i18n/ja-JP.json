@@ -1,4 +1,11 @@
 {
+  "plugins.maafw_adapter.panel.inheritedOptions": "継承した設定",
+  "plugins.maafw_adapter.panel.globalSettings": "全体設定",
+  "plugins.maafw_adapter.panel.resourceSettings": "リソース設定",
+  "plugins.maafw_adapter.panel.controllerSettings": "コントローラー設定",
+  "plugins.maafw_adapter.panel.optionConflict": "要確認",
+  "plugins.maafw_adapter.panel.chooseOptionSource": "タスクごとに保存値が異なります。各項目で値を引き継ぐタスクを選択してください。保存後、このアカウントで共有されます。",
+  "plugins.maafw_adapter.panel.invalidSharedOption": "「{name}」の選択数を確認してください。",
   "plugins.maafw_adapter.panel.saveFailed": "保存に失敗しました。",
   "plugins.maafw_adapter.panel.unsupportedController": "・元の UI の利用をおすすめします",
   "plugins.maafw_adapter.panel.checkboxMin": "{count} 個以上選択してください",

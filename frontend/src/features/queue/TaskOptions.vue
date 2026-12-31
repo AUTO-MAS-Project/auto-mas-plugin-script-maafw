@@ -20,7 +20,11 @@
     <!-- 按项目在 interface 里声明的顺序平铺，不按控件类型重新分组 -->
     <template v-else>
       <div v-for="option in filteredOptions" :key="option.name" class="option-item">
-        <div class="option-label">
+        <div
+          v-if="option.type !== 'input' || option.icon || option.inputs.length !== 1 ||
+            getOptionLabel(option) !== getInputLabel(option.inputs[0])"
+          class="option-label"
+        >
           <img
             v-if="resolveMaaFWAssetUrl(option.icon)"
             :src="resolveMaaFWAssetUrl(option.icon)"
@@ -541,7 +545,7 @@ const dropPasswordDraft = (key: string) => {
 const getPasswordPlaceholder = (option: MaaFWOptionInfo, inputItem: MaaFWOptionInputInfo) =>
   getStoredInputText(option, inputItem.name)
     ? t('maafwPasswordSaved')
-    : inputItem.description || inputItem.name
+    : ''
 
 // 只在失焦 / 回车时提交：留空表示不改（已保存的值只有密文，不能拿来回填）；
 // 校验不过就把草稿留在框里等用户改。提交的是明文，后端落盘前加密。

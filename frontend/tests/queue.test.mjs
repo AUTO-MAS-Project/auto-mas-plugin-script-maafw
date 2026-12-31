@@ -18,6 +18,38 @@ registerHooks({
 const { optionDraftKey, retainDraftsForUnchangedFields } = await import(
   '../src/features/queue/optionDrafts.ts'
 )
+const { splitOptions, keepSharedOptions } = await import('../src/features/queue/scopedOptions.ts')
+const { normalizeTaskSnapshot } = await import('../src/features/queue/maafwTaskSnapshot.ts')
+
+test('资源子选项只存一份，空队列和替换队列保留本账号设置', () => {
+  const preview = {
+    resources: [{ option: ['login'] }], controllers: [{ option: ['speed'] }],
+    options: [
+      { name: 'login', cases: [{ option: ['key'] }] },
+      { name: 'key', cases: [] }, { name: 'speed', cases: [] },
+    ],
+    tasks: [{ name: 'start' }, { name: 'daily' }, { name: 'own', option: ['speed'] }],
+  }
+  const old = {
+    taskOrder: ['start', 'daily', 'own'], taskChecked: {},
+    taskOptions: {
+      start: { key: { token: 'a' }, speed: { ms: '0' } },
+      daily: { key: { token: '' } }, own: { speed: { ms: '500' } },
+    },
+  }
+  const saved = normalizeTaskSnapshot(old, preview)
+  assert.deepEqual(saved.resourceOptions, { key: { token: 'a' } })
+  assert.deepEqual(saved.controllerOptions, { speed: { ms: '0' } })
+  assert.deepEqual(saved.taskOptions.own, old.taskOptions.own)
+  assert.deepEqual(saved.taskOptions.start, {})
+  const empty = normalizeTaskSnapshot({ ...saved, taskOrder: [] }, preview)
+  assert.deepEqual(keepSharedOptions(old, empty).resourceOptions, saved.resourceOptions)
+  old.taskOptions.daily.key.token = 'b'
+  const conflict = splitOptions(old, preview)
+  assert.deepEqual(conflict.conflicts.get('key').map(o => o.id), ['start', 'daily'])
+  assert.deepEqual(conflict.snapshot.taskOptions.daily, old.taskOptions.daily)
+  assert.deepEqual(splitOptions(old, preview, true).snapshot.taskOptions.daily, {})
+})
 const { findMaaFWCheckboxCountViolations } = await import(
   '../src/features/queue/maafwOptionValues.ts'
 )

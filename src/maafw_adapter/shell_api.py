@@ -60,6 +60,7 @@ from maafw_interface.interface.task_config import (
 from maafw_interface.native.layout import view_dir
 
 from .api_reply import MaaFWApiReply
+from .scoped_options import SCOPES, account_interface, shared_names, split_options
 from .services import client
 from .shell_instances import (
     ShellImportPlan,
@@ -203,7 +204,9 @@ async def _load_import_context(
         return MaaFWApiReply.error(400, ensured.message or "")
     root = Path(str(ensured["root"]))
     try:
-        interface = await asyncio.to_thread(load_interface_model_cached, root)
+        interface = account_interface(
+            await asyncio.to_thread(load_interface_model_cached, root)
+        )
         # 跳过项里写 interface 的显示名（按项目语言文件翻过），与预览同一口径
         translate = await asyncio.to_thread(interface_text_translator, root, interface)
         _, instances = await asyncio.to_thread(_scan_first_root, roots)
@@ -480,6 +483,15 @@ async def apply_shell_instance_to_user(
         context.interface,
     )
     try:
+        current = split_options(_stored_snapshot(user), context.interface)
+        for key, names in shared_names(context.interface).items():
+            recorded = {
+                k: v for k, v in plan.recorded_shared_options.items() if k in names
+            }
+            if recorded or key in current:
+                plan.snapshot[key] = _merge_global_options(
+                    current.get(key, {}), recorded
+                )
         await Config.update_user(script_id, user_id, {"Task": _task_update(plan)})
         stored = _stored_snapshot(user)
     except Exception as exc:  # noqa: BLE001 - 脚本运行中等情况会拒绝写入
@@ -492,14 +504,26 @@ async def apply_shell_instance_to_user(
         f"已把 {instance.source} 实例「{instance.name}」的任务队列覆盖到用户"
         f"「{result.name}」（{user_id}）：{result.importedTaskCount} 个任务{skipped_note}"
     )
+    fields = password_input_names(context.interface)
     snapshot = public_queue_snapshot(
-        stored, password_input_names(context.interface), include_globals=True
+        {k: v for k, v in stored.items() if k not in SCOPES},
+        fields,
+        include_globals=True,
     )
+    masked_scopes = {}
+    for key in SCOPES:
+        if key not in stored:
+            continue
+        section = {"globalOptions": stored[key]}
+        visible = public_queue_snapshot(section, fields, include_globals=True)
+        snapshot[key] = visible["globalOptions"]
+        masked_scopes[key] = masked_global_inputs(section, visible)
     return MaaFWApiReply(
         data={
             "result": result,
             "snapshot": snapshot,
             "maskedGlobalInputs": masked_global_inputs(stored, snapshot),
+            "maskedScopes": masked_scopes,
         }
     )
 

@@ -145,7 +145,12 @@ async def test_shell_apply_returns_committed_queue_without_secrets(
                 "name": "TestProject",
                 "task": [{"name": "Daily", "entry": "Daily"}],
                 "global_option": ["Login"],
+                "resource": [{"name": "A", "path": ["."], "option": ["Hub"]}],
                 "option": {
+                    "Hub": {
+                        "type": "input",
+                        "inputs": [{"name": "code", "secret": True}],
+                    },
                     "Login": {
                         "type": "input",
                         "inputs": [
@@ -153,7 +158,7 @@ async def test_shell_apply_returns_committed_queue_without_secrets(
                             {"name": "password", "password": True},
                             {"name": "legacy"},
                         ],
-                    }
+                    },
                 },
             }
         ),
@@ -173,7 +178,10 @@ async def test_shell_apply_returns_committed_queue_without_secrets(
         "password": "mas-dpapi:test-secret",
         "legacy": "mas-dpapi:old-secret",
     }
-    original = json.dumps({"globalOptions": {"Login": login}})
+    resource = {"Hub": {"code": "mas-dpapi:resource-secret"}}
+    original = json.dumps(
+        {"globalOptions": {"Login": login}, "resourceOptions": resource}
+    )
     user_uid, user = await Config.add_user(
         script_id, payload={"Task": {"TaskSnapshot": original}}
     )
@@ -213,6 +221,9 @@ async def test_shell_apply_returns_committed_queue_without_secrets(
     public = {"server": "A", "password": "", "legacy": ""}
     assert data["snapshot"]["taskOptions"]["Daily"]["Login"] == public
     assert data["snapshot"]["globalOptions"]["Login"] == public
+    assert stored["resourceOptions"] == resource
+    assert data["snapshot"]["resourceOptions"] == {"Hub": {"code": ""}}
+    assert data["maskedScopes"] == {"resourceOptions": {"Hub": ["code"]}}
     assert "mas-dpapi:" not in response.text
     assert sorted(data["maskedGlobalInputs"]["Login"]) == ["legacy", "password"]
     assert data["info"] == {}

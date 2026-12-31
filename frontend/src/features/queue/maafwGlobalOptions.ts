@@ -53,7 +53,7 @@ const optionMapOf = (preview: GlobalOptionPreview | null | undefined) =>
   new Map((preview?.options || []).map(option => [option.name, option]))
 
 /** 从一组顶层选项出发，连同各 case 下挂的子选项逐层展开（只收 interface 里有定义的） */
-const collectOptionClosure = (
+export const collectOptionClosure = (
   optionMap: ReadonlyMap<string, MaaFWOptionInfo>,
   roots: readonly string[]
 ): Set<string> => {

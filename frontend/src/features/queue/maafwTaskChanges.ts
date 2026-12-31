@@ -31,7 +31,7 @@ const describeValue = (
       .map(([field, fieldValue]) => {
         const input = option?.inputs.find(item => item.name === field)
         const text =
-          input?.password || String(fieldValue).startsWith(SECRET_VALUE_PREFIX)
+          (input?.password && fieldValue !== '') || String(fieldValue).startsWith(SECRET_VALUE_PREFIX)
             ? MASKED_VALUE
             : String(fieldValue)
         return option && option.inputs.length <= 1

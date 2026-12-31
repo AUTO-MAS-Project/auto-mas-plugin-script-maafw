@@ -1,4 +1,11 @@
 {
+  "plugins.maafw_adapter.panel.inheritedOptions": "Ärvda inställningar",
+  "plugins.maafw_adapter.panel.globalSettings": "Globala inställningar",
+  "plugins.maafw_adapter.panel.resourceSettings": "Resurspaket",
+  "plugins.maafw_adapter.panel.controllerSettings": "Styrenhet",
+  "plugins.maafw_adapter.panel.optionConflict": "Granska",
+  "plugins.maafw_adapter.panel.chooseOptionSource": "Uppgifterna har olika sparade värden. Välj för varje alternativ den uppgift vars värde ska användas för kontot.",
+  "plugins.maafw_adapter.panel.invalidSharedOption": "Kontrollera antalet val för {name}.",
   "plugins.maafw_adapter.panel.saveFailed": "Det gick inte att spara ändringarna.",
   "plugins.maafw_adapter.panel.unsupportedController": "· Originalgränssnittet rekommenderas",
   "plugins.maafw_adapter.panel.checkboxMin": "Välj minst {count} alternativ",

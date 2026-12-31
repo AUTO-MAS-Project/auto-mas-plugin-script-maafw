@@ -1,0 +1,130 @@
+"""从账号快照到真实运行计划，覆盖重复任务、冲突和跨账号隔离。"""
+
+import json
+
+import pytest
+from maafw_interface.host.option_secrets import DPAPI_SECRET_OPENER, open_task_snapshot
+from maafw_interface.interface.models import MaaFWInterface
+from maafw_interface.interface.password_values import snapshot_sealed_values
+from maafw_interface.runner.run_plan import build_maafw_run_plan
+
+from maafw_adapter import scoped_options as scopes
+
+
+@pytest.fixture
+def interface():
+    return MaaFWInterface.model_validate(
+        {
+            "interface_version": 2,
+            "name": "Example",
+            "controller": [
+                {"name": "PC", "type": "Win32", "option": ["Delay"]},
+                {"name": "Android", "type": "Adb"},
+            ],
+            "resource": [
+                {"name": "A", "path": ["."], "option": ["Login"]},
+                {"name": "B", "path": ["."], "option": ["Login"]},
+                {"name": "C", "path": ["."]},
+            ],
+            "task": [
+                {"name": "Start", "entry": "Start"},
+                {"name": "Daily", "entry": "Daily"},
+                {"name": "Custom", "entry": "Custom", "option": ["Delay"]},
+            ],
+            "option": {
+                "Login": {
+                    "type": "input",
+                    "inputs": [{"name": "token", "secret": True}],
+                    "pipeline_override": {"Auth": {"attach": {"token": "{token}"}}},
+                },
+                "Delay": {
+                    "type": "input",
+                    "inputs": [{"name": "ms", "default": "10", "pipeline_type": "int"}],
+                    "pipeline_override": {"Click": {"post_delay": "{ms}"}},
+                },
+            },
+        }
+    )
+
+
+def legacy():
+    order = ["Start", "Daily", "Daily__MAS_DUP__2", "Custom"]
+    return {
+        "taskOrder": order,
+        "taskChecked": dict.fromkeys(order, True),
+        "taskOptions": {
+            "Start": {"Login": {"token": "demo"}},
+            "Daily": {"Login": {"token": ""}},
+            "Custom": {"Delay": {"ms": "90"}},
+        },
+        "controllerOptions": {"Delay": {"ms": "0"}},
+    }
+
+
+@pytest.mark.parametrize("resource", ["A", "B"])
+def test_shared_input_reaches_all_runs_and_preserves_task_override(
+    tmp_path, interface, resource
+):
+    raw = legacy()
+    expanded = scopes.expand_options(raw, interface, None, resource)
+    plan = build_maafw_run_plan(
+        tmp_path,
+        interface,
+        controller_name="PC",
+        resource_name=resource,
+        task_snapshot=expanded,
+    )
+    assert [
+        task.pipelineOverride["Auth"]["attach"]["token"] for task in plan.tasks
+    ] == ["demo"] * 4
+    assert [task.pipelineOverride["Click"]["post_delay"] for task in plan.tasks] == [
+        0,
+        0,
+        0,
+        90,
+    ]
+    assert raw == legacy()
+    inactive = scopes.expand_options(raw, interface, "Android", "C")
+    assert not inactive["taskOptions"]["Daily"]
+
+
+def test_conflict_keeps_originals_until_confirmed_and_never_enters_templates(interface):
+    raw = legacy()
+    raw["taskOptions"]["Daily"]["Login"]["token"] = "different"
+    raw["taskOrder"].append("__MXU_PRETASK__before")
+    raw["taskOptions"]["__MXU_PRETASK__before"] = {"Delay": {"ms": "10"}}
+    stored = scopes.split_options(raw, interface)
+    assert stored["taskOptions"] == raw["taskOptions"]
+    assert "resourceOptions" not in stored
+    shared = scopes.queue_only(stored, interface)
+    assert "controllerOptions" not in shared
+    assert not shared["taskOptions"]["Start"]
+    assert not shared["taskOptions"]["Daily"]
+    assert shared["taskOptions"]["Custom"] == {"Delay": {"ms": "90"}}
+    stored["resourceOptions"] = {"Login": {"token": "chosen"}}
+    expanded = scopes.expand_options(stored, interface, "PC", "A")
+    assert expanded["taskOptions"]["Daily"]["Login"] == {"token": "chosen"}
+    assert expanded["taskOptions"]["__MXU_PRETASK__before"] == {"Delay": {"ms": "10"}}
+
+
+def test_account_secret_round_trip_does_not_mutate_interface(
+    tmp_path, interface, monkeypatch
+):
+    from auto_mas_core.host import utils
+
+    monkeypatch.setattr(scopes, "view_dir", lambda _: tmp_path)
+    monkeypatch.setattr(scopes, "load_interface_model_cached", lambda _: interface)
+    monkeypatch.setattr(utils, "dpapi_encrypt", lambda _: "sealed")
+    monkeypatch.setattr(utils, "dpapi_decrypt", lambda _: "demo")
+    stored = scopes.prepare_snapshot("script", json.dumps(legacy()))
+    assert "demo" not in stored
+    assert not interface.option["Login"].inputs[0].password
+    model = scopes.account_interface(interface)
+    assert model.option["Login"].inputs[0].password
+    expanded = scopes.expand_options(json.loads(stored), model, "PC", "A")
+    opened = open_task_snapshot(expanded, model)
+    assert opened["taskOptions"]["Daily"]["Login"]["token"] == "demo"
+    assert "demo" not in json.dumps(expanded)
+    assert snapshot_sealed_values(
+        scopes.redaction_snapshot(stored), DPAPI_SECRET_OPENER
+    ) == ["demo"]

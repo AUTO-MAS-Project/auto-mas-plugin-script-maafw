@@ -6,7 +6,11 @@
 
 通用 MFW 专项插件负责运行 `MaaFWConfig` 托管。项目接口统一使用 `/api/plugin/maafw_adapter/maafw` 前缀，提供项目检查 `/project/detect`、列出外壳实例 `/shell-instances`、导入账号 `/shell-instances/import` 和覆盖队列 `/shell-instances/apply`。列出实例和导入账号保留原有的 MCP 工具名。
 
-覆盖队列成功后，`data.snapshot` 返回账号提交后的队列，口令和密文显示为空串。`data.maskedGlobalInputs` 按选项名列出已隐藏的非空全局字段名。面板再次保存时从当前账号保留这些值，其他空串按用户清空处理。
+账号页在「任务队列配置」上方显示项目声明的全局、资源包和控制器设置。点开弹窗，保存后对当前账号生效。仅任务自己声明的选项留在右栏。资源包或控制器在同一层引用相同的选项名时共用该值。例如 MaaYuan 简中和繁中使用同一份连接码。
+
+旧队列只有一份非空值时会自动沿用。多份值不同的选项在确认前仍按各任务原值运行。点击标有「待处理」的设置，按任务名选择要沿用的值后保存。跨账号导入队列和保存模板均不复制共享设置。旧版插件无法读取新增的共享设置，降级前请备份配置。
+
+覆盖队列成功后，`data.snapshot` 返回账号提交后的队列，口令和密文显示为空串。`data.maskedGlobalInputs` 和 `data.maskedScopes` 分别列出全局和其他共享设置中隐藏的非空字段名，供面板再次保存时保留当前账号的值。
 
 ## 依赖
 
@@ -40,9 +44,8 @@
 | 组件 | 接入时核对 |
 | --- | --- |
 | `MaaFWQueueChips` | 接收只读 `chips`，每项含 `id`、`label` 和可选 `invalid`。失效项继续显示。 |
-| `MaaFWQueueGlobalOptionsRow` | 接收 `selected`，发出 `select`。沿用 `queuePanelKey` 和共用的 `maafwQueueRow.css`。 |
+| `ScopedOptionsBar` | 按当前资源包和控制器筛选账号设置入口，弹窗复用 `TaskOptions` 编辑草稿。 |
 | `MaaFWOptionCaseLabel` | 接收 `caseItem: MaaFWOptionCaseInfo`，用 `useMaaFWAssets` 解析图标并处理加载失败。 |
-| `MaaFWGlobalOptionsPanel` | 把 `preview.globalOption`、选项值、控制器、资源和异步 `save` 传给 `TaskOptions`。禁用状态由 `TaskOptions` 读取所在页的操作反馈。 |
 | `MaaFWQueueCard` | 区分 `preset` 和 `template`，组合说明和任务标签。调用方通过 `actions` 插槽提供按钮及禁用条件。 |
 
 #### 中档适配调用签名

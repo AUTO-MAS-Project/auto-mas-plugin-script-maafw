@@ -14,6 +14,9 @@ import MaaFWTaskWeekdaysField from './MaaFWTaskWeekdaysField.vue'
 import TaskOptions from './TaskOptions.vue'
 import { hideBrokenMaaFWIcon, showLoadedMaaFWIcon } from './maafwIconImage'
 import { describeMaaFWMissingTaskSettings } from './maafwTaskChanges'
+import { collectOptionClosure } from './maafwGlobalOptions'
+import { activeMaaFWNestedOptionGroups, isMaaFWOptionActiveFor } from './maafwOptionValues'
+import type { Scope, Values } from './scopedOptions'
 import {
   maafwDisplayedTaskWeekdays,
   maafwQueueEntryTitle,
@@ -49,6 +52,40 @@ const saveTaskOptions = computed(() => {
 })
 
 const task = computed(() => (props.entry?.missing === false ? props.entry.task : undefined))
+// 只显示已配置、当前分支生效的共享值，复用现有的口令遮盖逻辑。任务独立选项仍由编辑器显示。
+const inherited = computed(() => {
+  if (!task.value || task.value.entry === 'MXU_PRETASK') return []
+  const { preview, snapshot, controller, resource } = props
+  const map = new Map(preview.options.map(o => [o.name, o]))
+  const own = collectOptionClosure(map, task.value.option)
+  const values: Values = {}
+  const labels = new Map<string, string>()
+  function add(scope: Scope, roots: string[], title: string) {
+    const seen = new Set<string>()
+    function visit(names: string[]) {
+      for (const name of names) {
+        const option = map.get(name)
+        if (!option || option.type === 'hotkey' || seen.has(name)) continue
+        if (!isMaaFWOptionActiveFor(option, controller, resource)) continue
+        seen.add(name)
+        const value = snapshot[scope]?.[name]
+        if (value !== undefined && !own.has(name)) {
+          values[name] = value
+          labels.set(name, title)
+        }
+        activeMaaFWNestedOptionGroups(option, value).forEach(visit)
+      }
+    }
+    visit(roots)
+  }
+  add('globalOptions', preview.globalOption, t('globalSettings'))
+  add('resourceOptions', preview.resources.find(r => r.name === resource)?.option ?? [], t('resourceSettings'))
+  add('controllerOptions', preview.controllers.find(c => c.name === controller)?.option ?? [], t('controllerSettings'))
+  return describeMaaFWMissingTaskSettings(values, preview.options, t).map(row => ({
+    ...row,
+    source: labels.get(row.key),
+  }))
+})
 const title = computed(() => props.entry && maafwQueueEntryTitle(props.entry))
 const iconUrl = computed(() => assetUrl(task.value?.icon))
 const meta = computed(() => {
@@ -100,6 +137,13 @@ const settings = computed(() =>
         :disabled="disabled"
         @update="days => emit('weekdaysUpdate', selectedTaskId, days)"
       />
+      <details v-if="inherited.length" class="inherited-options">
+        <summary>{{ t('inheritedOptions') }} ({{ inherited.length }})</summary>
+        <div v-for="row in inherited" :key="row.key" class="missing-task-setting">
+          <span class="missing-task-setting-label">{{ row.source }} · {{ row.label }}</span>
+          <span class="missing-task-setting-value">{{ row.value }}</span>
+        </div>
+      </details>
       <TaskOptions
         :key="selectedTaskId"
         :options="preview.options"
@@ -222,6 +266,19 @@ const settings = computed(() =>
   padding: 12px 16px;
   border-radius: 6px;
   background: var(--ant-color-fill-quaternary);
+}
+
+.inherited-options {
+  margin-bottom: 16px;
+  color: var(--ant-color-text-secondary);
+}
+
+.inherited-options summary {
+  cursor: pointer;
+}
+
+.inherited-options .missing-task-setting {
+  margin-top: 8px;
 }
 
 .missing-task-settings-title {

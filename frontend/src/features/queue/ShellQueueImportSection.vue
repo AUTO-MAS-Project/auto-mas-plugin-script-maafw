@@ -14,6 +14,7 @@ import type {
 } from '../../shared/types'
 import MaaFWQueueChips from './MaaFWQueueChips.vue'
 import type { MaaFWQueueSource } from './maafwQueueSource'
+import type { MaskedScopes } from './scopedOptions'
 import { queuePanelKey } from './queuePanel'
 
 const props = defineProps<{
@@ -23,7 +24,7 @@ const props = defineProps<{
   replaceQueue: (source: MaaFWQueueSource) => Promise<number>
 }>()
 const emit = defineEmits<{
-  imported: [snapshot: MaaFWTaskSnapshot, maskedGlobalInputs: Record<string, string[]>]
+  imported: [snapshot: MaaFWTaskSnapshot, maskedGlobalInputs: Record<string, string[]>, maskedScopes?: MaskedScopes]
 }>()
 
 const panel = inject(queuePanelKey)!
@@ -138,12 +139,13 @@ function apply() {
             result: MaaFWShellInstanceImportItem | null
             snapshot: MaaFWTaskSnapshot | null
             maskedGlobalInputs: Record<string, string[]>
+            maskedScopes?: MaskedScopes
           }
         }>(panel, 'POST', '/shell/apply', { instance: picked.value, path: pickedDir.value })
         if (!data.result?.success || !data.snapshot) {
           throw new Error(data.result?.error || t('shellQueueImportFailed'))
         }
-        emit('imported', data.snapshot, data.maskedGlobalInputs)
+        emit('imported', data.snapshot, data.maskedGlobalInputs, data.maskedScopes)
         panel.notify(
           'success',
           t('shellQueueImportDone', { count: data.result.importedTaskCount ?? 0 })
