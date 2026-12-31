@@ -14,9 +14,6 @@ import auto_mas_core.host.core_notify_formats_maafw as _format_maafw
 from auto_mas_core.execution_session import is_worker
 from auto_mas_core.host.core import Config, Notify
 from auto_mas_core.host.core_notify_task_content import (
-    NOTIFY_SCREENSHOT_LIMIT as NOTIFY_SCREENSHOT_LIMIT,
-)
-from auto_mas_core.host.core_notify_task_content import (
     prepare_screenshot_images as prepare_screenshot_images,
 )
 from auto_mas_core.host.core_notify_task_content import (
@@ -1439,7 +1436,7 @@ class MaaFWPluginAutoProxyTask(AccountWorker):
         self._notification_screenshots = []
         for label, path in self._ledger.failure_screenshots(
             run_complete=self.run_complete
-        )[-NOTIFY_SCREENSHOT_LIMIT:]:
+        )[-1:]:  # 每份通知只带最后一张，其余原图留在 history
             try:
                 self._notification_screenshots.append(
                     (label, await asyncio.to_thread(path.read_bytes))

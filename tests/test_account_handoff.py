@@ -67,7 +67,8 @@ async def prepare(monkeypatch, users):
     observed = []
 
     async def spawn(worker):
-        assert worker.user_config.is_locked
+        # 桌面分身的账号锁由宿主持有（account_scope），5.10.0b6 起子会话不再重复加锁
+        assert run.account_scope is not None or worker.user_config.is_locked
         assert worker.cur_user_item is worker.user_info
         assert worker.cur_user_config is worker.user_config
         observed.append(worker.user_info.name)
