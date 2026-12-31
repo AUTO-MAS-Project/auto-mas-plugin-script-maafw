@@ -43,9 +43,6 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 from auto_mas_core.execution_session import is_worker
 from auto_mas_core.host.core import Notify
 from auto_mas_core.host.core_notify_task_content import (
-    NOTIFY_SCREENSHOT_LIMIT as NOTIFY_SCREENSHOT_LIMIT,
-)
-from auto_mas_core.host.core_notify_task_content import (
     prepare_screenshot_images as prepare_screenshot_images,
 )
 from auto_mas_core.host.core_notify_task_content import (
@@ -655,7 +652,7 @@ class MaaFWEmbeddedManager(ProjectExpander):
         )
         try:
             images = await prepare_screenshot_images(
-                self._failure_screenshots[-NOTIFY_SCREENSHOT_LIMIT:],
+                self._failure_screenshots[-1:],  # 整份汇总只带最后一张
                 image_id_prefix="maafw",
             )
             result["screenshots"] = screenshot_entries(images)
