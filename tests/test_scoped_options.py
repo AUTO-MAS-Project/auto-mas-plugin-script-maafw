@@ -159,6 +159,48 @@ def test_shell_shared_values_use_only_recorded_fields(tmp_path, interface, sourc
     assert pending.snapshot["taskOptions"]["Start"]["Delay"] == {"ms": "50"}
     assert pending.snapshot["taskOptions"]["Daily"]["Delay"] == {"ms": "70"}
 
+    # 明确存了空字符串表示回到项目默认，和外壳没记录此字段不同。
+    instance.global_options = {}
+    instance.tasks = [task("Daily", "")]
+    blank = plan_instance_import(instance, interface).snapshot
+    assert blank["controllerOptions"]["Delay"] == {"ms": ""}
+    run = build_maafw_run_plan(
+        tmp_path,
+        interface,
+        controller_name="PC",
+        resource_name="C",
+        task_snapshot=scopes.expand_options(blank, interface, "PC", "C"),
+    )
+    assert run.tasks[0].pipelineOverride["Click"]["post_delay"] == 10
+
+
+@pytest.mark.parametrize("queued", [False, True])
+def test_import_resource_does_not_create_controller_override(
+    tmp_path, interface, queued
+):
+    interface.resource[0].option.append("Delay")
+    instance = ShellInstance(
+        "1",
+        "example",
+        "MFAAvalonia",
+        resource="A",
+        resource_options={"A": [{"name": "Delay", "data": {"ms": "50"}}]},
+        tasks=[ShellTask("Daily")] if queued else [],
+    )
+    imported = plan_instance_import(instance, interface).snapshot
+    assert imported["resourceOptions"] == {"Delay": {"ms": "50"}}
+    assert "controllerOptions" not in imported
+    if queued:
+        imported["resourceOptions"]["Delay"] = {"ms": "20"}
+        run = build_maafw_run_plan(
+            tmp_path,
+            interface,
+            controller_name="PC",
+            resource_name="A",
+            task_snapshot=scopes.expand_options(imported, interface, "PC", "A"),
+        )
+        assert run.tasks[0].pipelineOverride["Click"]["post_delay"] == 20
+
 
 def test_conflict_keeps_originals_until_confirmed_and_never_enters_templates(interface):
     raw = legacy()

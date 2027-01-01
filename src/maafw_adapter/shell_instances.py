@@ -570,6 +570,9 @@ def plan_instance_import(
     }
     global_values_from_tasks: dict[str, MaaFWTaskOptionValue] = {}
     groups = shared_names(interface)
+    # ResourceOptionItems 明确属于资源包。任务展开与空队列补写都只认这一个来源，
+    # 控制器即使声明了同名项，也不应因此得到一份独立覆盖。
+    groups["controllerOptions"] -= resource_shared.keys() & groups["resourceOptions"]
     scoped = set().union(*groups.values())
 
     def collect_task_options(
@@ -713,7 +716,7 @@ def plan_instance_import(
         },
         interface,
         conflicts=conflicts,
-        importing=True,
+        import_groups=groups,
     )
     # 队列为空或所有任务都有同名自有选项时，外壳共享表仍然有效。
     for key, names in groups.items():

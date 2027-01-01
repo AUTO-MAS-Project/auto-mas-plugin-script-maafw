@@ -111,10 +111,10 @@ def split_options(
     interface: MaaFWInterface,
     *,
     conflicts: set[str] | None = None,
-    importing: bool = False,
+    import_groups: dict[str, set[str]] | None = None,
 ) -> dict[str, Any]:
     """旧队列不自动迁移。仅在显式导入外壳时提取外壳记录的共享值。"""
-    groups = shared_names(interface)
+    groups = shared_names(interface) if import_groups is None else import_groups
     shared = set().union(*groups.values())
     if not shared or not snapshot:
         return snapshot
@@ -139,23 +139,16 @@ def split_options(
             for section, keys in groups.items()
             if key in keys and key not in saved[section]
         ]
-        if pending and not importing:
+        # 外壳导入没有补默认值。显式空串也要参与比较并覆盖旧值，缺项才沿用账号值。
+        first = next(iter(by_task.values()))
+        if pending and (
+            import_groups is None or any(v != first for v in by_task.values())
+        ):
             if conflicts is not None:
                 conflicts.add(key)
             continue
-        nonempty = [
-            v
-            for v in by_task.values()
-            if not isinstance(v, dict) or any(x != "" for x in v.values())
-        ]
-        # 两层同名时，先确认的一层不能清掉另一层仍需选择的来源。
-        if pending and nonempty and any(v != nonempty[0] for v in nonempty):
-            if conflicts is not None:
-                conflicts.add(key)
-            continue
-        if nonempty:
-            for section in pending:
-                saved[section][key] = nonempty[0]
+        for section in pending:
+            saved[section][key] = first
         for task_id in by_task:
             values[task_id] = {k: v for k, v in values[task_id].items() if k != key}
     result.update({k: v for k, v in saved.items() if v})

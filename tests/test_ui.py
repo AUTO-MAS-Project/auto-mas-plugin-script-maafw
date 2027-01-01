@@ -244,10 +244,19 @@ async def test_shell_apply_returns_committed_queue_without_secrets(
         assert user.Task.TaskSnapshot == before
         write_instance("C")
         response = await client.post(url, json=payload)
+        after_import = user.Task.TaskSnapshot
+        write_instance("")
+        cleared = (await client.post(url, json=payload)).json()["data"]
+        assert cleared["result"]["success"]
+        assert cleared["snapshot"]["resourceOptions"]["Region"] == {"server": ""}
+        assert json.loads(user.Task.TaskSnapshot)["resourceOptions"] == {
+            **resource,
+            "Region": {"server": ""},
+        }
     assert response.status_code == response.json()["code"] == 200, response.text
     data = response.json()["data"]
     assert data["result"]["success"]
-    stored = json.loads(user.Task.TaskSnapshot)
+    stored = json.loads(after_import)
     assert data["result"]["importedTaskCount"] == len(stored["taskOrder"]) == 1
     assert (
         stored["globalOptions"]["Login"]
