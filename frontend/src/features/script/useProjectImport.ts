@@ -4,7 +4,7 @@ import { computed, ref } from 'vue'
 import { runJob } from './jobPolling'
 
 interface ImportProgress {
-  stage: 'scanning' | 'copying'
+  stage: 'scanning' | 'copying' | 'downloading' | 'extracting'
   percent: number | null
 }
 
@@ -25,6 +25,8 @@ export function useProjectImport(
     if (progress.value?.stage === 'scanning') return t('importScanning')
     if (progress.value?.stage === 'copying')
       return t('importCopying', { percent: Math.round(percent.value) })
+    if (progress.value?.stage === 'downloading') return t('downloadProject')
+    if (progress.value?.stage === 'extracting') return t('extractProject')
     return t('maafwImportingCopy')
   })
 
@@ -46,16 +48,16 @@ export function useProjectImport(
     }
   }
 
-  async function pick() {
+  async function pickProject(catalog_id?: string) {
     try {
       const { path } = await panel.pickPath({ mode: 'folder' })
-      if (path) await run('/project', { path })
+      if (path) await run('/project', { path, catalog_id })
     } catch (cause) {
       report(cause)
     }
   }
 
-  return { importing, percent, message, error, pick, sync: () => run('/sync', {}) }
+  return { importing, percent, message, error, pick: () => pickProject(), downloadMaaSP: () => pickProject('maasp'), sync: () => run('/sync', {}) }
 }
 
 export type ProjectImport = ReturnType<typeof useProjectImport>

@@ -33,7 +33,7 @@ const {
   update,
   rebuildEnv,
 } = page
-const { importing, percent, message: importMessage, error: importError, pick } = project
+const { importing, percent, message: importMessage, error: importError, pick, downloadMaaSP } = project
 
 /** 读项目、导入、更新期间不能换目录、改跟随方式或同步 */
 const directoryBusy = computed(
@@ -167,6 +167,9 @@ const followSource = computed(
         <a-button type="primary" :disabled="directoryBusy" @click="pick">
           <template #icon><FolderOpenOutlined /></template>
           {{ t('importProject') }}
+        </a-button>
+        <a-button :disabled="directoryBusy" @click="downloadMaaSP">
+          {{ t('downloadMaaSP') }}
         </a-button>
         <p v-if="importError || previewError" class="maafw-guide-error">
           {{ importError || previewError }}

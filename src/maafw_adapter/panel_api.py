@@ -239,13 +239,15 @@ async def _start_job(service: str, request: dict[str, Any]) -> dict[str, str]:
 
 class ImportProjectIn(BaseModel):
     path: str = Field(min_length=1)
+    catalog_id: Literal["maasp"] | None = None
 
 
 @router.post("/editor/script/{script_id}/project")
 async def import_project(script: ScriptPanel, payload: ImportProjectIn):
-    return await _start_job(
-        PROJECT_IMPORT, {"script_id": str(script.uid), "source_path": payload.path}
-    )
+    request = {"script_id": str(script.uid), "source_path": payload.path}
+    if payload.catalog_id is not None:
+        request["catalog_id"] = payload.catalog_id
+    return await _start_job(PROJECT_IMPORT, request)
 
 
 @router.post("/editor/script/{script_id}/sync")

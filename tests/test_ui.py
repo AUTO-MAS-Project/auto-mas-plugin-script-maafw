@@ -362,6 +362,10 @@ async def test_script_panel_forwards_project_services(monkeypatch, tmp_path):
 
         response = await client.post("/project", json={"path": "D:/project"})
         assert response.json() == {"job_id": "import"}
+        response = await client.post(
+            "/project", json={"path": "D:/games", "catalog_id": "maasp"}
+        )
+        assert response.json() == {"job_id": "import"}
         assert (await client.post("/sync")).json() == {"job_id": "import"}
         response = await client.post("/environment", json={"force": True})
         assert (response.status_code, response.json()["detail"]) == (409, "正忙")
@@ -391,6 +395,10 @@ async def test_script_panel_forwards_project_services(monkeypatch, tmp_path):
     assert calls == [
         (services.PROJECT_STATUS, script),
         (services.PROJECT_IMPORT, script | {"source_path": "D:/project"}),
+        (
+            services.PROJECT_IMPORT,
+            script | {"source_path": "D:/games", "catalog_id": "maasp"},
+        ),
         (services.PROJECT_IMPORT, script | {"source_path": None}),
         (services.ENV_PREPARE, script | {"force": True}),
         ("maafw.job.v2.poll", {"job_id": "import", "cursor": 2, "wait": 1}),
