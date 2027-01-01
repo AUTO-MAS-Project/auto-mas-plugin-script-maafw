@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from maafw_interface.host.default_snapshot import is_empty_task_snapshot
 from maafw_interface.host.option_secrets import seal_task_snapshot
 from maafw_interface.interface.loader import load_interface_model_cached
 from maafw_interface.interface.models import (
@@ -15,6 +16,7 @@ from maafw_interface.interface.models import (
 from maafw_interface.interface.task_config import (
     build_global_option_map,
     mirror_global_options_to_tasks,
+    normalize_task_options_by_task,
 )
 from maafw_interface.native.layout import view_dir
 from maafw_interface.runner.run_plan import MAAFW_DIRECT_CONTROLLER_TYPES
@@ -109,8 +111,9 @@ def split_options(
     interface: MaaFWInterface,
     *,
     conflicts: set[str] | None = None,
+    importing: bool = False,
 ) -> dict[str, Any]:
-    """旧队列的唯一非空值提升到账号。同名任务选项仍归任务，冲突留给用户处理。"""
+    """旧队列不自动迁移。仅在显式导入外壳时提取外壳记录的共享值。"""
     groups = shared_names(interface)
     shared = set().union(*groups.values())
     if not shared or not snapshot:
@@ -123,10 +126,10 @@ def split_options(
     hidden = set(snapshot.get("pendingSharedTaskIds", [])) - set(order)
     for task_id in [*order, *hidden]:
         task = resolve_task_instance_name(task_id, tasks)
-        if task not in tasks or is_pretask_task_name(task_id):
+        if is_pretask_task_name(task_id):
             continue
         for key, value in values.get(task_id, {}).items():
-            if key in shared and key not in own[task]:
+            if key in shared and key not in own.get(task, set()):
                 candidates.setdefault(key, {})[task_id] = value
     result = dict(snapshot)
     saved = {section: dict(snapshot.get(section, {})) for section in groups}
@@ -136,6 +139,10 @@ def split_options(
             for section, keys in groups.items()
             if key in keys and key not in saved[section]
         ]
+        if pending and not importing:
+            if conflicts is not None:
+                conflicts.add(key)
+            continue
         nonempty = [
             v
             for v in by_task.values()
@@ -161,14 +168,25 @@ def split_options(
     return {**result, "taskOptions": values}
 
 
-def prepare_snapshot(script_id: str, raw: str) -> str:
+def prepare_snapshot(script_id: str, raw: str, *, previous: str | None = None) -> str:
     """和公共库一样先双写全局值，再通过同一个口令处理入口加密。"""
     data = json.loads(raw)
     root = view_dir(script_id)
     if not root.is_dir() and not any(k in data for k in SCOPES):
         return raw
     interface = account_interface(load_interface_model_cached(root))
-    data = split_options(data, interface)
+    # 公共库为新账号填默认队列时会把默认值展开到每个任务。它们不是旧账号的选择。
+    if (
+        previous is not None
+        and is_empty_task_snapshot(previous)
+        and not data.get("keepUnchecked")
+        and not any(key in data for key in SCOPES)
+        and data.get("taskOptions")
+        == normalize_task_options_by_task({}, data.get("taskOrder", []), interface)
+    ):
+        data = queue_only(data, interface)
+    else:
+        data = split_options(data, interface)
     sections = {k: data.pop(k) for k in SCOPES if k in data}
     # 共享表使用与单个任务相同的选项结构，仅借用映射，不创建虚拟队列项。
     sealed = seal_task_snapshot({"taskOptions": sections}, interface)["taskOptions"]
@@ -187,7 +205,7 @@ def expand_options(
     """在解密前展开，沿用运行器的密码打码和选项校验。"""
     if not snapshot:
         return snapshot
-    data = split_options(snapshot, interface)
+    data = snapshot
     if not controller:
         controller = next(
             (

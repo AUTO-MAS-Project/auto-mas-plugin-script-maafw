@@ -10,16 +10,45 @@ import { resolveMaaFWTaskName } from './maafwTaskInstance'
 export type Scope = 'globalOptions' | 'resourceOptions' | 'controllerOptions'
 export type Values = Record<string, MaaFWTaskOptionValue>
 export type MaskedScopes = Partial<Record<Scope, Record<string, string[]>>>
-export type Candidates = Map<string, { id: string; value: MaaFWTaskOptionValue }[]>
-
-// 未勾选的旧任务可能仍是共享设置的来源，新增和复制都不能复用它的编号。
-export function occupiedTaskIds(snapshot: MaaFWTaskSnapshot) {
-  return new Set([...snapshot.taskOrder, ...(snapshot.pendingSharedTaskIds ?? [])])
+export type SharedScope = Exclude<Scope, 'globalOptions'>
+export type LegacyOption = {
+  name: string
+  scopes: SharedScope[]
+  choices: { id: string; value: MaaFWTaskOptionValue }[]
 }
 
-export function wouldLoseCandidates(conflicts: Candidates, removedId?: string) {
-  if (removedId === undefined) return conflicts.size > 0
-  return [...conflicts.values()].some(items => items.some(item => item.id === removedId))
+type ReviewRow = Pick<LegacyOption, 'name' | 'choices'> & {
+  scope: SharedScope
+  inherit: boolean
+  selection: number | 'default' | 'custom' | undefined
+  custom: Values
+}
+
+export function reviewRows(items: LegacyOption[], snapshot: MaaFWTaskSnapshot): ReviewRow[] {
+  return items.flatMap(({ name, scopes, choices }) => scopes.map(scope => {
+    const inherit = scope === 'controllerOptions' && (
+      scopes.includes('resourceOptions') || Object.hasOwn(snapshot.resourceOptions ?? {}, name)
+    )
+    // 两层一起确认时，控制器随本次资源包选择。只有控制器待确认时，不能替它选掉旧值。
+    const follow = inherit && scopes.includes('resourceOptions')
+    const selection: ReviewRow['selection'] = follow ? 'default' : choices.length === 1 ? 0 : undefined
+    return { name, scope, choices, inherit, selection, custom: {} }
+  }))
+}
+
+export function applyReview(snapshot: MaaFWTaskSnapshot, rows: ReviewRow[]) {
+  const next = { ...snapshot }
+  for (const { scope, name, selection, choices, custom } of rows) {
+    if (selection === undefined) return
+    const values = { ...next[scope] }
+    if (selection === 'default') delete values[name]
+    else if (selection === 'custom') {
+      if (!Object.hasOwn(custom, name)) return
+      values[name] = custom[name]
+    } else values[name] = choices[selection].value
+    next[scope] = values
+  }
+  return next
 }
 
 /** 与 expand_options 对齐。全局值由运行器独立处理，不能当作同名任务选项的缺省值。 */
@@ -42,64 +71,53 @@ export function taskFallbacks(
   return values
 }
 
-// 和 scoped_options.split_options 一样，只迁移非任务自有的值。旧版本的空输入
-// 不盖过唯一已填值。不同来源有冲突时保留原任务值，在弹窗里按来源选取。
+const signature = (v: MaaFWTaskOptionValue) =>
+  JSON.stringify(v && typeof v === 'object' && !Array.isArray(v) ? Object.entries(v).sort() : v)
+
+// 读取完整旧快照，生成一次性的确认单和去除旧副本的队列。两者都不写回原始数据。
 export function splitOptions(
-  snapshot: MaaFWTaskSnapshot,
-  preview: MaaFWInterfacePreviewData,
-  stripAll = false
+  snapshot: Partial<MaaFWTaskSnapshot>,
+  preview: MaaFWInterfacePreviewData
 ) {
   const options = new Map((preview.options ?? []).map(o => [o.name, o]))
   const closure = (roots: string[]) => collectOptionClosure(options, roots)
   const resources = closure((preview.resources ?? []).flatMap(r => r.option ?? []))
   const controllers = closure((preview.controllers ?? []).flatMap(c => c.option ?? []))
-  const conflicts: Candidates = new Map()
-  if (!resources.size && !controllers.size) return { snapshot, conflicts }
-  const own = new Map(preview.tasks.map(t => [t.name, t]))
-  const copy = { ...snapshot, taskOptions: { ...snapshot.taskOptions } }
-  const legacy: Candidates = new Map()
-  for (const id of occupiedTaskIds(snapshot)) {
-    const task = own.get(resolveMaaFWTaskName(id, own))
-    if (!task || task.entry === 'MXU_PRETASK' || !snapshot.taskOptions[id]) continue
-    const local = closure(task.option ?? [])
+  const tasks = new Map(preview.tasks.map(t => [t.name, t]))
+  const legacy = new Map<string, LegacyOption>()
+  const taskOptions = { ...snapshot.taskOptions }
+  if (!resources.size && !controllers.size) return { taskOptions, legacy }
+  // 只读取以前版本留下的隐藏来源。即使原任务已改名，也可按仍有效的选项确认。
+  const hidden = Array.isArray(snapshot.pendingSharedTaskIds) ? snapshot.pendingSharedTaskIds : []
+  const order = new Set(Array.isArray(snapshot.taskOrder) ? snapshot.taskOrder : [])
+  for (const id of new Set([...order, ...hidden])) {
+    if (typeof id !== 'string' || !taskOptions[id]) continue
+    const task = tasks.get(resolveMaaFWTaskName(id, tasks))
+    if (task?.entry === 'MXU_PRETASK' || id.startsWith('__MXU_PRETASK__')) continue
+    const own = closure(task?.option ?? [])
     const keep: Values = {}
-    for (const [name, value] of Object.entries(snapshot.taskOptions[id])) {
-      if (local.has(name) || (!resources.has(name) && !controllers.has(name))) {
+    for (const [name, value] of Object.entries(taskOptions[id])) {
+      if (own.has(name) || (!resources.has(name) && !controllers.has(name))) {
         keep[name] = value
         continue
       }
-      if (stripAll) continue
-      if (!legacy.has(name)) legacy.set(name, [])
-      legacy.get(name)!.push({ id, value })
-    }
-    copy.taskOptions[id] = keep
-  }
-  for (const [key, names] of [
-    ['resourceOptions', resources],
-    ['controllerOptions', controllers],
-  ] as const) {
-    const values = { ...snapshot[key] }
-    for (const [name, items] of legacy) {
-      if (!names.has(name) || Object.hasOwn(values, name)) continue
-      const filled = items.filter(({ value }) => {
-        if (value == null) return false
-        return typeof value === 'string' || Array.isArray(value) ||
-          Object.values(value).some(v => v !== '')
-      })
-      if (!filled.length) continue
-      const signature = (v: MaaFWTaskOptionValue) =>
-        JSON.stringify(typeof v === 'object' && !Array.isArray(v) ? Object.entries(v).sort() : v)
-      const first = signature(filled[0].value)
-      if (filled.every(item => signature(item.value) === first)) {
-        values[name] = filled[0].value
-      } else {
-        conflicts.set(name, filled)
-        for (const { id, value } of items) copy.taskOptions[id][name] = value
+      const scopes: SharedScope[] = []
+      if (resources.has(name) && !Object.hasOwn(snapshot.resourceOptions ?? {}, name))
+        scopes.push('resourceOptions')
+      if (controllers.has(name) && !Object.hasOwn(snapshot.controllerOptions ?? {}, name))
+        scopes.push('controllerOptions')
+      if (!scopes.length) continue
+      if (!legacy.has(name)) legacy.set(name, { name, scopes, choices: [] })
+      const choices = legacy.get(name)!.choices
+      const key = signature(value)
+      if (!choices.some(choice => signature(choice.value) === key)) {
+        choices.push({ id, value })
       }
     }
-    if (Object.keys(values).length) copy[key] = values
+    if (!order.has(id)) delete taskOptions[id]
+    else taskOptions[id] = keep
   }
-  return { snapshot: copy, conflicts }
+  return { taskOptions, legacy }
 }
 
 /** 预设只补充本账号尚未设置的值。 */

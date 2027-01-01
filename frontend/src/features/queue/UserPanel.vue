@@ -16,9 +16,10 @@ import {
   type MaaFWTaskInfo,
   type MaaFWTaskSnapshot,
 } from '../../shared/types'
+import SharedOptionsReview from './SharedOptionsReview.vue'
 import ScopedOptionsBar from './ScopedOptionsBar.vue'
 import {
-  keepSharedOptions, occupiedTaskIds, splitOptions, taskFallbacks, wouldLoseCandidates,
+  keepSharedOptions, splitOptions, taskFallbacks, type LegacyOption,
   type MaskedScopes,
 } from './scopedOptions'
 import MaaFWNewBadge from './MaaFWNewBadge.vue'
@@ -76,6 +77,7 @@ import {
   maafwQueueEntryBaseName,
   maafwQueueEntryTitle,
   normalizeTaskSnapshot,
+  parseTaskSnapshot,
   withMaaFWTaskLabel,
   type MaaFWQueueEntry,
 } from './maafwTaskSnapshot'
@@ -133,22 +135,15 @@ watch(sourceSnapshot, () => {
   importedSnapshot.value = undefined
 })
 
-const snapshot = computed(() =>
-  normalizeTaskSnapshot(
-    importedSnapshot.value ??
-      (typeof sourceSnapshot.value === 'string' ? sourceSnapshot.value : null),
-    preview.value,
-    { keepMissing: true }
-  )
+const original = computed<Partial<MaaFWTaskSnapshot>>(() => {
+  if (importedSnapshot.value) return importedSnapshot.value
+  return parseTaskSnapshot(typeof sourceSnapshot.value === 'string' ? sourceSnapshot.value : null) ?? {}
+})
+const snapshot = computed(() => normalizeTaskSnapshot(original.value, preview.value, { keepMissing: true }))
+// 待确认项必须取自原始快照。界面队列不包含旧版未勾选的任务。
+const legacy = computed(() =>
+  preview.value ? splitOptions(original.value, preview.value).legacy : new Map<string, LegacyOption>()
 )
-
-const conflicts = computed(() =>
-  preview.value ? splitOptions(snapshot.value, preview.value).conflicts : new Map()
-)
-
-function checkQueueChange(removedId?: string) {
-  if (wouldLoseCandidates(conflicts.value, removedId)) throw new Error(t('resolveSharedFirst'))
-}
 
 const selectedTaskId = ref('')
 const templateOpen = ref(false)
@@ -446,7 +441,50 @@ onMounted(async () => {
   loadingContext.value = false
 })
 
+// 仅在首次写入时暂停这次操作。确认后，队列改动与共享设置走同一次宿主提交。
+const review = shallowRef<{
+  items: LegacyOption[]
+  next: MaaFWTaskSnapshot
+  commit: (value: MaaFWTaskSnapshot) => Promise<void>
+  cancel: () => void
+}>()
+function cancelReview() {
+  review.value?.cancel()
+  review.value = undefined
+}
+let submittingReview = false
+watch([sourceSnapshot, preview], () => {
+  if (!submittingReview) cancelReview()
+})
+watch(() => panel.target.configUid, cancelReview)
+onUnmounted(cancelReview)
+
 async function save(next: MaaFWTaskSnapshot, preset = '') {
+  if (!preview.value || review.value) throw new DOMException('', 'AbortError')
+  const cleaned = splitOptions(next, preview.value)
+  const items = new Map([...cleaned.legacy, ...legacy.value])
+  const value = { ...next, taskOptions: cleaned.taskOptions }
+  if (!items.size) return commit(value, preset)
+  return new Promise<void>((resolve, reject) => {
+    review.value = {
+      items: [...items.values()],
+      next: value,
+      async commit(confirmed) {
+        submittingReview = true
+        try {
+          await commit(confirmed, preset)
+          review.value = undefined
+          resolve()
+        } finally {
+          submittingReview = false
+        }
+      },
+      cancel: () => reject(new DOMException('', 'AbortError')),
+    }
+  })
+}
+
+async function commit(next: MaaFWTaskSnapshot, preset: string) {
   const changes = [
     {
       group: 'Task',
@@ -470,7 +508,7 @@ function addTask(path: unknown) {
     const ids = buildMaaFWTaskInstanceIds(
       task.name,
       Math.min(task.repeatCount ?? 1, remaining),
-      occupiedTaskIds(next)
+      next.taskOrder
     )
     const taskOrder = [...next.taskOrder]
     const index = task.entry === 'MXU_PRETASK' ? taskOrder.findIndex(id => !pretask(id)) : -1
@@ -522,7 +560,6 @@ function move(id: string, offset: -1 | 1) {
 }
 
 async function remove(id: string) {
-  checkQueueChange(id)
   const current = snapshot.value
   const next = normalizeTaskSnapshot(
     { ...current, taskOrder: current.taskOrder.filter(item => item !== id) },
@@ -605,7 +642,6 @@ function applyPreset(name: string) {
   return run(async () => {
     const template = presetTemplates.value.find(item => item.preset.name === name)
     if (!template?.queue || template.unavailable) return
-    checkQueueChange()
     if (!(await confirmPresetReplacement())) return
     const { source, queue } = template
     const next = buildProjectPresetAppliedSnapshot(
@@ -635,7 +671,7 @@ function applyPreset(name: string) {
 async function replaceQueue(source: MaaFWQueueSource) {
   const importedCount = countMaaFWQueueReplacementImports(source, snapshot.value, pretask)
   const next = buildMaaFWQueueReplacement(source, snapshot.value, pretask, passwords.value)
-  const clean = preview.value ? splitOptions(next, preview.value, true).snapshot : next
+  const clean = preview.value ? { ...next, taskOptions: splitOptions(next, preview.value).taskOptions } : next
   await save({
     ...keepSharedOptions(clean, snapshot.value),
     globalOptions: snapshot.value.globalOptions,
@@ -646,7 +682,6 @@ async function replaceQueue(source: MaaFWQueueSource) {
 
 function applyTemplate(name: string) {
   return run(async () => {
-    checkQueueChange()
     const source = queueTemplates.value.find(template => template.name === name)
     if (!source?.entries.length || !(await confirmQueueReplacement())) return
     await replaceQueue(source)
@@ -690,8 +725,8 @@ watch(templateOpen, open => {
 
 function saveTemplate(name: string) {
   return run(() => {
-    const { taskOptions, taskLabels, taskChecked, taskSchedules } = preview.value
-      ? splitOptions(snapshot.value, preview.value, true).snapshot : snapshot.value
+    const { taskLabels, taskChecked, taskSchedules } = snapshot.value
+    const taskOptions = preview.value ? splitOptions(snapshot.value, preview.value).taskOptions : snapshot.value.taskOptions
     const next = buildMaaFWQueueTemplateSnapshot(
       draft.value.entries,
       taskOptions,
@@ -744,14 +779,24 @@ function applyImportedSnapshot(
 
 <template>
   <div class="maafw-panel">
+    <SharedOptionsReview
+      v-if="review && preview"
+      :preview="preview"
+      :items="review.items"
+      :snapshot="review.next"
+      :task-label="taskLabel"
+      :controller="controllerName"
+      :resource="resourceName"
+      :commit="review.commit"
+      @cancel="cancelReview"
+    />
     <ScopedOptionsBar
       v-if="preview"
       :preview="preview"
       :controller="controller"
       :resource="resource"
       :snapshot="snapshot"
-      :conflicts="conflicts"
-      :task-label="taskLabel"
+      :legacy="legacy"
       :save="save"
     />
     <SectionCard variant="plain" :title="t('taskQueueConfiguration')">
@@ -759,7 +804,7 @@ function applyImportedSnapshot(
         <a-space>
           <ShellQueueImportSection
             :ready="Boolean(preview)"
-            :check-queue-change="checkQueueChange"
+            :needs-review="legacy.size > 0"
             :describe-source="describeSource"
             :replace-queue="replaceQueue"
             @imported="applyImportedSnapshot"

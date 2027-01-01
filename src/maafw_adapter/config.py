@@ -239,7 +239,10 @@ class MaaFWUserConfig(UserEntry):
             script.Info.Resource,
         )
         snapshot = await asyncio.to_thread(
-            prepare_snapshot, str(script.uid), other.Task.TaskSnapshot
+            prepare_snapshot,
+            str(script.uid),
+            other.Task.TaskSnapshot,
+            previous=old_snapshot,
         )
         async with config_manager.transaction():
             if (

@@ -709,6 +709,7 @@ def plan_instance_import(
         },
         interface,
         conflicts=conflicts,
+        importing=True,
     )
     # 队列为空或所有任务都有同名自有选项时，外壳共享表仍然有效。
     for key, names in groups.items():

@@ -127,8 +127,9 @@ async def test_built_panels_served_for_native_mount(monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("daily_region", ["A", "B"])
 async def test_shell_apply_returns_committed_queue_without_secrets(
-    monkeypatch, tmp_path
+    monkeypatch, tmp_path, daily_region
 ):
     """账号保存时双写全局选项，响应跟随实际快照，但不带账号密码及残留密文。"""
     monkeypatch.chdir(tmp_path)
@@ -197,7 +198,7 @@ async def test_shell_apply_returns_committed_queue_without_secrets(
             "taskOrder": ["Start", "Daily"],
             "taskOptions": {
                 "Start": {"Region": {"server": "A"}},
-                "Daily": {"Region": {"server": "B"}},
+                "Daily": {"Region": {"server": daily_region}},
             },
         }
     )

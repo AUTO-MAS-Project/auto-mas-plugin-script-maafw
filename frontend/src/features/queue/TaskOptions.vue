@@ -212,7 +212,7 @@
         <MaaFWOptionNotes :option="option" :value="getStoredValue(option)" />
 
         <div
-          v-for="nestedOptionNames in getActiveNestedOptionGroups(option)"
+          v-for="nestedOptionNames in singleOption ? [] : getActiveNestedOptionGroups(option)"
           :key="`${option.name}:${nestedOptionNames.join('|')}`"
           class="sub-options"
         >
@@ -291,6 +291,7 @@ const props = withDefaults(
     resource?: string
     lineage?: string[]
     hideToolbar?: boolean
+    singleOption?: boolean
     save: (values: Record<string, MaaFWTaskOptionValue>) => Promise<void>
   }>(),
   {
@@ -492,9 +493,12 @@ const isInputDraftUnchanged = (
   option: MaaFWOptionInfo,
   input: MaaFWOptionInputInfo,
   draft: string
-) =>
-  draft === getStoredInputText(option, input.name) ||
-  draft === effectiveMaaFWInputFieldValue(input, getStoredValue(option))
+) => {
+  // 在确认单中选了重新填写，即使输入项目默认值也要记为明确选择。
+  if (props.singleOption && !Object.hasOwn(props.values, option.name)) return false
+  return draft === getStoredInputText(option, input.name) ||
+    draft === effectiveMaaFWInputFieldValue(input, getStoredValue(option))
+}
 
 const commitInputDraft = (optionName: string, input: MaaFWOptionInputInfo) => {
   const key = inputDraftKey(optionName, input.name)

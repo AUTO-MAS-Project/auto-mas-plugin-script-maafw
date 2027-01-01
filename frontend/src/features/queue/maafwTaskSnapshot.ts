@@ -6,7 +6,6 @@ import type {
   MaaFWTaskSnapshot,
 } from '../../shared/types'
 import { migrateMaaFWGlobalOptions, withoutMaaFWGlobalOnlyOptions } from './maafwGlobalOptions'
-import { occupiedTaskIds, splitOptions, type Candidates } from './scopedOptions'
 
 /** 实例显示名的最大长度（重命名输入框的上限） */
 export const MAAFW_TASK_LABEL_MAX_LENGTH = 40
@@ -160,7 +159,7 @@ export const duplicateMaaFWQueuedTask = (
 ): { snapshot: MaaFWTaskSnapshot; taskId: string } | null => {
   const index = snapshot.taskOrder.indexOf(taskId)
   if (index < 0) return null
-  const newTaskId = buildMaaFWTaskInstanceId(taskName, occupiedTaskIds(snapshot))
+  const newTaskId = buildMaaFWTaskInstanceId(taskName, new Set(snapshot.taskOrder))
   const taskOrder = [...snapshot.taskOrder]
   taskOrder.splice(index + 1, 0, newTaskId)
   const taskOptions = { ...snapshot.taskOptions }
@@ -217,19 +216,6 @@ export const normalizeTaskSnapshot = (
           (keepMissing || knownTaskNames.has(resolveMaaFWTaskName(taskId, knownTaskNames)))
       )
     : []
-  // 先从完整队列收集共享值。旧版未勾选的任务也可能是唯一填过选项的来源。
-  const pending = Array.isArray(parsed.pendingSharedTaskIds)
-    ? parsed.pendingSharedTaskIds.filter(id => typeof id === 'string')
-    : []
-  const full = {
-    ...parsed,
-    taskOrder: order,
-    taskChecked: parsed.taskChecked ?? {},
-    taskOptions: parsed.taskOptions ?? {},
-    pendingSharedTaskIds: pending,
-  }
-  const { snapshot: migrated, conflicts }: { snapshot: MaaFWTaskSnapshot; conflicts: Candidates } =
-    preview ? splitOptions(full, preview) : { snapshot: full, conflicts: new Map() }
   // 老快照的 false 只是历史未勾选项；只有新队列明确带标记才显示为红灯。
   const keepUnchecked = parsed.keepUnchecked === true
   const queuedOrder = order.filter(
@@ -243,27 +229,17 @@ export const normalizeTaskSnapshot = (
   const globalOptions = migrateMaaFWGlobalOptions(parsed, preview)
   const taskOptions = withoutMaaFWGlobalOnlyOptions(
     Object.fromEntries(
-      Object.entries(migrated.taskOptions).filter(([taskId]) => queuedTaskIds.has(taskId))
+      Object.entries(parsed.taskOptions ?? {}).filter(([taskId]) => queuedTaskIds.has(taskId))
     ),
     preview
   )
 
-  // 隐藏来源不能重新入队，也不能把它的其他任务配置带入新快照。
-  const hidden = new Set<string>()
-  for (const [name, choices] of conflicts) {
-    for (const { id, value } of choices) {
-      if (queuedTaskIds.has(id)) continue
-      hidden.add(id)
-      taskOptions[id] = { ...taskOptions[id], [name]: value }
-    }
-  }
   return {
     taskOrder: queuedOrder,
     taskChecked,
     taskOptions,
-    ...(hidden.size ? { pendingSharedTaskIds: [...hidden] } : {}),
-    ...(migrated.resourceOptions ? { resourceOptions: migrated.resourceOptions } : {}),
-    ...(migrated.controllerOptions ? { controllerOptions: migrated.controllerOptions } : {}),
+    ...(parsed.resourceOptions ? { resourceOptions: parsed.resourceOptions } : {}),
+    ...(parsed.controllerOptions ? { controllerOptions: parsed.controllerOptions } : {}),
     ...(keepUnchecked ? { keepUnchecked: true as const } : {}),
     ...(Object.keys(globalOptions).length > 0 ? { globalOptions } : {}),
     ...taskLabelsField(pickMaaFWTaskLabels(parsed.taskLabels, queuedTaskIds)),

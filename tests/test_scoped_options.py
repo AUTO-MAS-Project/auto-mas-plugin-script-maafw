@@ -6,6 +6,7 @@ import pytest
 from maafw_interface.host.option_secrets import DPAPI_SECRET_OPENER, open_task_snapshot
 from maafw_interface.interface.models import MaaFWInterface
 from maafw_interface.interface.password_values import snapshot_sealed_values
+from maafw_interface.interface.task_config import normalize_task_options_by_task
 from maafw_interface.runner.run_plan import build_maafw_run_plan
 
 from maafw_adapter import scoped_options as scopes
@@ -67,7 +68,13 @@ def test_shared_input_reaches_all_runs_and_preserves_task_override(
     tmp_path, interface, resource
 ):
     raw = legacy()
-    expanded = scopes.expand_options(raw, interface, None, resource)
+    original = scopes.expand_options(raw, interface, None, resource)
+    assert original["taskOptions"]["Daily"]["Login"]["token"] == ""
+    assert "Login" not in original["taskOptions"]["Custom"]
+    confirmed = scopes.split_options(
+        {**raw, "resourceOptions": {"Login": {"token": "demo"}}}, interface
+    )
+    expanded = scopes.expand_options(confirmed, interface, None, resource)
     plan = build_maafw_run_plan(
         tmp_path,
         interface,
@@ -85,8 +92,9 @@ def test_shared_input_reaches_all_runs_and_preserves_task_override(
         90,
     ]
     assert raw == legacy()
-    inactive = scopes.expand_options(raw, interface, "Android", "C")
+    inactive = scopes.expand_options(confirmed, interface, "Android", "C")
     assert not inactive["taskOptions"]["Daily"]
+    assert scopes.expand_options(raw, interface, "Android", "C") == raw
 
 
 @pytest.mark.parametrize("source", ["MXU", "MFW-PyQt6"])
@@ -166,6 +174,37 @@ def test_conflict_keeps_originals_until_confirmed_and_never_enters_templates(int
     assert expanded["taskOptions"]["__MXU_PRETASK__before"] == {"Delay": {"ms": "10"}}
 
 
+def test_new_queue_defaults_are_not_legacy_choices(tmp_path, interface, monkeypatch):
+    monkeypatch.setattr(scopes, "view_dir", lambda _: tmp_path)
+    monkeypatch.setattr(scopes, "load_interface_model_cached", lambda _: interface)
+    order = ["Start", "Daily"]
+    defaults = normalize_task_options_by_task({}, order, interface)
+    raw = json.dumps({"taskOrder": order, "taskOptions": defaults})
+    new = json.loads(scopes.prepare_snapshot("script", raw, previous="{}"))
+    assert new["taskOptions"] == {"Start": {}, "Daily": {}}
+    existing = json.loads(scopes.prepare_snapshot("script", raw, previous=raw))
+    assert existing["taskOptions"] == defaults
+
+
+def test_missing_legacy_source_does_not_promote_remaining_value(interface):
+    raw = {
+        "taskOrder": ["Daily"],
+        "pendingSharedTaskIds": ["Removed"],
+        "taskOptions": {
+            "Removed": {"Delay": {"ms": "10"}},
+            "Daily": {"Delay": {"ms": "20"}},
+        },
+    }
+    pending = set()
+    assert scopes.split_options(raw, interface, conflicts=pending) == raw
+    assert pending == {"Delay"}
+    assert scopes.expand_options(raw, interface, "PC", "A") == raw
+    raw["controllerOptions"] = {"Delay": {"ms": "10"}}
+    confirmed = scopes.split_options(raw, interface)
+    assert confirmed["taskOptions"] == {"Daily": {}}
+    assert "pendingSharedTaskIds" not in confirmed
+
+
 @pytest.mark.parametrize("first", scopes.SCOPES)
 def test_confirm_both_scopes_before_discarding_legacy_values(interface, first):
     interface.resource[0].option.append("Delay")
@@ -205,7 +244,13 @@ def test_account_secret_round_trip_does_not_mutate_interface(
     monkeypatch.setattr(scopes, "load_interface_model_cached", lambda _: interface)
     monkeypatch.setattr(utils, "dpapi_encrypt", lambda _: "sealed")
     monkeypatch.setattr(utils, "dpapi_decrypt", lambda _: "demo")
-    stored = scopes.prepare_snapshot("script", json.dumps(legacy()))
+    raw = legacy()
+    unchanged = json.loads(scopes.prepare_snapshot("script", json.dumps(raw)))
+    assert "resourceOptions" not in unchanged
+    assert unchanged["taskOptions"]["Daily"]["Login"]["token"] == ""
+    assert "demo" not in json.dumps(unchanged)
+    raw["resourceOptions"] = {"Login": {"token": "demo"}}
+    stored = scopes.prepare_snapshot("script", json.dumps(raw))
     assert "demo" not in stored
     assert not interface.option["Login"].inputs[0].password
     model = scopes.account_interface(interface)

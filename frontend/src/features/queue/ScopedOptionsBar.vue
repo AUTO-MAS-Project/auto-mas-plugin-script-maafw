@@ -2,7 +2,6 @@
 import { computed, nextTick, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { DesktopOutlined, CodeSandboxOutlined, SettingOutlined } from '@ant-design/icons-vue'
 import { AppModal } from '@auto-mas/ui'
-import { selectPopup } from '../../shared/popup'
 import { useOperationFeedback } from '../../shared/operationFeedback'
 import { panelTranslator } from '../../shared/translatePanel'
 import type {
@@ -12,11 +11,10 @@ import type {
   MaaFWTaskSnapshot,
 } from '../../shared/types'
 import { collectOptionClosure } from './maafwGlobalOptions'
-import { describeValue } from './maafwTaskChanges'
 import { isMaaFWOptionActiveFor, findMaaFWCheckboxCountViolations } from './maafwOptionValues'
 import { provideOptionDrafts } from './optionDrafts'
 import { useMaaFWAssets } from './queuePanel'
-import type { Candidates, Scope, Values } from './scopedOptions'
+import { taskFallbacks, type LegacyOption, type Scope, type Values } from './scopedOptions'
 import TaskOptions from './TaskOptions.vue'
 
 const props = defineProps<{
@@ -24,8 +22,7 @@ const props = defineProps<{
   resource?: MaaFWResourceInfo
   controller?: MaaFWControllerInfo
   snapshot: MaaFWTaskSnapshot
-  conflicts: Candidates
-  taskLabel: (id: string) => string
+  legacy: Map<string, LegacyOption>
   save: (next: MaaFWTaskSnapshot) => Promise<void>
 }>()
 const { panel } = useMaaFWAssets()
@@ -55,6 +52,10 @@ const context = computed(() => ({
   controllerName: props.controller?.name ?? '',
   resourceName: props.resource?.name ?? '',
 }))
+const resourceValues = computed(() =>
+  taskFallbacks(props.snapshot, options.value, props.resource?.option ?? [], [])
+)
+const inherited = computed(() => scope.value === 'controllerOptions' ? resourceValues.value : {})
 const groups = computed(() => {
   const { controllerName, resourceName } = context.value
   const group = (key: Scope, title: string, names: string[], subtitle: string) => {
@@ -63,19 +64,11 @@ const groups = computed(() => {
       return option && option.type !== 'hotkey' &&
         isMaaFWOptionActiveFor(option, controllerName, resourceName)
     })
-    // 旧队列也可能在其他资源包或控制器下留下冲突。无需切换托管即可确认来源。
-    const pending = []
-    if (key !== 'globalOptions' && props.conflicts.size) {
-      const owners = key === 'resourceOptions' ? props.preview.resources : props.preview.controllers
-      const keys = collectOptionClosure(options.value, owners.flatMap(item => item.option ?? []))
-      for (const entry of props.conflicts) {
-        if (keys.has(entry[0]) && !Object.hasOwn(props.snapshot[key] ?? {}, entry[0])) pending.push(entry)
-      }
-    }
-    const invalid = findMaaFWCheckboxCountViolations(
-      roots, options.value, props.snapshot[key], context.value
-    )
-    return { key, title: t(title), roots, subtitle: pending.length ? '' : subtitle, pending, invalid }
+    const pending = key !== 'globalOptions' && [...props.legacy.values()].some(item => item.scopes.includes(key))
+    const values = key === 'controllerOptions'
+      ? { ...resourceValues.value, ...props.snapshot[key] } : props.snapshot[key]
+    const invalid = findMaaFWCheckboxCountViolations(roots, options.value, values, context.value)
+    return { key, title: t(title), roots, subtitle, pending, invalid }
   }
   return [
     group('globalOptions', 'globalSettings', props.preview.globalOption, t('maafwGlobalOptionsHint')),
@@ -83,12 +76,20 @@ const groups = computed(() => {
       props.resource?.label || resourceName),
     group('controllerOptions', 'controllerSettings', props.controller?.option ?? [],
       props.controller?.label || controllerName),
-  ].filter(item => item.roots.length || item.pending.length)
+  ].filter(item => item.roots.length || item.pending)
 })
 const active = computed(() => groups.value.find(group => group.key === scope.value))
-const unresolved = computed(() =>
-  active.value?.pending.some(([name]) => !Object.hasOwn(draft.value, name))
-)
+const overrides = computed(() => {
+  if (scope.value !== 'controllerOptions') return []
+  const declared = collectOptionClosure(options.value, active.value?.roots ?? [])
+  return Object.keys(draft.value).filter(name => declared.has(name) && Object.hasOwn(inherited.value, name))
+})
+async function inherit(name: string) {
+  if (!(await editors.flush())) return
+  const next = { ...draft.value }
+  delete next[name]
+  await edit(next)
+}
 function close() {
   scope.value = undefined
   draft.value = {}
@@ -96,7 +97,8 @@ function close() {
 }
 watch([() => panel.target.configUid, context, () => props.preview], close)
 
-function open(key: Scope) {
+function open(key: Scope, pending: boolean) {
+  if (pending) return run(() => props.save(props.snapshot))
   draft.value = { ...props.snapshot[key] }
   scope.value = key
 }
@@ -107,13 +109,13 @@ async function edit(values: Values) {
 }
 async function submit() {
   const group = active.value
-  if (!group || disabled.value || submitting.value || unresolved.value) return
+  if (!group || disabled.value || submitting.value) return
   submitting.value = true
   try {
     await run(async () => {
       if (!(await editors.flush()) || group.key !== scope.value) return
       const [invalid] = findMaaFWCheckboxCountViolations(
-        group.roots, options.value, draft.value, context.value
+        group.roots, options.value, { ...inherited.value, ...draft.value }, context.value
       )
       if (invalid) throw new Error(t('invalidSharedOption', { name: invalid.label || invalid.name }))
       await props.save({ ...props.snapshot, [group.key]: draft.value })
@@ -132,14 +134,14 @@ async function submit() {
       :key="group.key"
       :disabled="disabled || working"
       aria-haspopup="dialog"
-      @click="open(group.key)"
+      @click="open(group.key, group.pending)"
     >
       <template #icon>
         <SettingOutlined v-if="group.key === 'globalOptions'" />
         <CodeSandboxOutlined v-else-if="group.key === 'resourceOptions'" />
         <DesktopOutlined v-else />
       </template>
-      {{ group.title }}<span v-if="group.pending.length || group.invalid.length"> · {{ t('optionConflict') }}</span>
+      {{ group.title }}<span v-if="group.pending || group.invalid.length"> · {{ t('optionConflict') }}</span>
     </a-button>
     <AppModal
       v-if="active"
@@ -149,36 +151,25 @@ async function submit() {
       :subtitle="[panel.values.value.info?.name, active.subtitle].filter(Boolean).join(' · ')"
       :ok-text="t('queueTemplateSave')"
       :cancel-text="t('cancel')"
-      :ok-disabled="disabled || Boolean(unresolved)"
+      :ok-disabled="disabled"
       :submitting="submitting"
       :dirty="changed"
       :mask-closable="false"
       @update:open="!$event && close()"
       @ok="submit"
     >
-      <div v-if="active.pending.length" class="option-conflicts">
-        <a-alert type="warning" show-icon :message="t('chooseOptionSource')" />
-        <label v-for="[name, choices] in active.pending" :key="name">
-          {{ options.get(name)?.label || name }}
-          <a-select
-            v-bind="selectPopup"
-            :placeholder="t('pleaseChoose')"
-            :disabled="disabled || submitting"
-            :options="choices.map(({ id, value }, index) => ({
-              label: taskLabel(id) + ' · ' + describeValue(value, options.get(name), t),
-              value: index,
-            }))"
-            @change="(index: number) => edit({ ...draft, [name]: choices[index].value })"
-          />
-        </label>
-      </div>
-      <div v-if="!unresolved && active.roots.length" @input="changed = true">
+      <a-button v-for="name in overrides" :key="name" type="link" size="small"
+        :disabled="disabled || submitting" @click="inherit(name)">
+        {{ options.get(name)?.label || name }} · {{ t('inheritResource') }}
+      </a-button>
+      <div @input="changed = true">
         <TaskOptions
           :names="active.roots"
           :options="preview.options"
           :controller="context.controllerName"
           :resource="context.resourceName"
           :values="draft"
+          :fallbacks="inherited"
           :save="edit"
         />
       </div>
@@ -191,13 +182,5 @@ async function submit() {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-}
-.option-conflicts,
-.option-conflicts label {
-  display: grid;
-  gap: 8px;
-}
-.option-conflicts {
-  margin-bottom: 16px;
 }
 </style>
