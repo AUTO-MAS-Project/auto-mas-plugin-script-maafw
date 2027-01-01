@@ -44,7 +44,7 @@ test('资源子选项只存一份，空队列和替换队列保留本账号设�
   }
   const before = structuredClone(old)
   const { legacy, taskOptions } = splitOptions(old, preview)
-  const rows = reviewRows([...legacy.values()], old)
+  const rows = reviewRows([...legacy.values()], old, new Set(['login', 'key']))
   assert.deepEqual(rows.map(r => r.selection), [undefined, 0])
   assert.equal(applyReview(old, rows), undefined)
   assert.deepEqual(old, before)
@@ -77,10 +77,10 @@ test('改名或复制前从原始快照确认，项目移除旧任务也能选�
   const hidden = splitOptions({ ...raw, taskOrder: [id], pendingSharedTaskIds: ['removed'] }, preview)
   assert.deepEqual(hidden.legacy.get('speed').choices.map(c => c.value.ms).sort(), ['10', '20'])
   const copy = duplicateMaaFWQueuedTask(shown, id, 'daily').snapshot
-  const rows = reviewRows([...old.legacy.values()], copy)
+  const rows = reviewRows([...old.legacy.values()], copy, new Set(['speed']))
   assert.deepEqual(rows.map(row => row.selection), [undefined, 'default'])
   const partial = { ...raw, resourceOptions: { speed: { ms: '30' } } }
-  const pending = reviewRows([...splitOptions(partial, preview).legacy.values()], partial)
+  const pending = reviewRows([...splitOptions(partial, preview).legacy.values()], partial, new Set(['speed']))
   assert.deepEqual(pending.map(row => row.selection), [undefined])
   pending[0].selection = 'default'
   assert.deepEqual(applyReview(partial, pending).controllerOptions, {})
@@ -98,6 +98,22 @@ test('改名或复制前从原始快照确认，项目移除旧任务也能选�
   rows[0].selection = 'default'
   assert.deepEqual(applyReview(saved, rows).resourceOptions, {})
   assert.equal(raw.taskOptions.removed.speed.ms, '10')
+})
+
+test('只有其他资源包声明同名项时，控制器确认后保留原值', () => {
+  const speed = { ms: '50' }
+  const preview = {
+    resources: [{ option: [] }, { option: ['speed'] }], controllers: [{ option: ['speed'] }],
+    options: [{ name: 'speed', cases: [] }], tasks: [{ name: 'daily' }],
+  }
+  const raw = { taskOrder: ['daily'], taskOptions: { daily: { speed } } }
+  const { legacy, taskOptions } = splitOptions(raw, preview)
+  const rows = reviewRows([...legacy.values()], raw, new Set())
+  assert.equal(rows[1].inherit, false)
+  const saved = applyReview({ ...raw, taskOptions }, rows)
+  const options = new Map([['speed', preview.options[0]]])
+  assert.deepEqual(taskFallbacks(saved, options, [], ['speed']), { speed })
+  assert.deepEqual(saved.taskOptions.daily, {})
 })
 
 test('任务编辑使用当前资源和控制器的有效值，不把继承值写成局部覆盖', () => {

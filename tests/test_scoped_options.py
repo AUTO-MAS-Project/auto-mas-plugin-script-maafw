@@ -138,6 +138,27 @@ def test_shell_shared_values_use_only_recorded_fields(tmp_path, interface, sourc
     instance.tasks = [ShellTask("Start"), task("Custom", "90")]
     assert "controllerOptions" not in plan_instance_import(instance, interface).snapshot
 
+    # 同名任务只有显式写入的那一份应保留覆盖，另一份应继续跟随账号。
+    instance.global_options = task("Start", "50").raw_options
+    instance.tasks = [ShellTask("Custom"), task("Custom", "50")]
+    imported = plan_instance_import(instance, interface).snapshot
+    assert imported["controllerOptions"]["Delay"] == {"ms": "50"}
+    assert "Delay" not in imported["taskOptions"]["Custom"]
+    imported["controllerOptions"]["Delay"] = {"ms": "0"}
+    run = build_maafw_run_plan(
+        tmp_path,
+        interface,
+        controller_name="PC",
+        resource_name="C",
+        task_snapshot=scopes.expand_options(imported, interface, "PC", "C"),
+    )
+    assert [t.pipelineOverride["Click"]["post_delay"] for t in run.tasks] == [0, 50]
+    instance.tasks = [ShellTask("Start"), task("Daily", "70")]
+    pending = plan_instance_import(instance, interface)
+    assert pending.shared_conflicts == {"Delay"}
+    assert pending.snapshot["taskOptions"]["Start"]["Delay"] == {"ms": "50"}
+    assert pending.snapshot["taskOptions"]["Daily"]["Delay"] == {"ms": "70"}
+
 
 def test_conflict_keeps_originals_until_confirmed_and_never_enters_templates(interface):
     raw = legacy()

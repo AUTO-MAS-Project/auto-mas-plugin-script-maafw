@@ -24,9 +24,13 @@ type ReviewRow = Pick<LegacyOption, 'name' | 'choices'> & {
   custom: Values
 }
 
-export function reviewRows(items: LegacyOption[], snapshot: MaaFWTaskSnapshot): ReviewRow[] {
+export function reviewRows(
+  items: LegacyOption[],
+  snapshot: MaaFWTaskSnapshot,
+  activeResource: ReadonlySet<string>
+): ReviewRow[] {
   return items.flatMap(({ name, scopes, choices }) => scopes.map(scope => {
-    const inherit = scope === 'controllerOptions' && (
+    const inherit = scope === 'controllerOptions' && activeResource.has(name) && (
       scopes.includes('resourceOptions') || Object.hasOwn(snapshot.resourceOptions ?? {}, name)
     )
     // 两层一起确认时，控制器随本次资源包选择。只有控制器待确认时，不能替它选掉旧值。

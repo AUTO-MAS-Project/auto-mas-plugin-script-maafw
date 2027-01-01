@@ -6,6 +6,7 @@ import { useOperationFeedback } from '../../shared/operationFeedback'
 import { panelTranslator } from '../../shared/translatePanel'
 import type { MaaFWInterfacePreviewData, MaaFWTaskSnapshot } from '../../shared/types'
 import { describeValue } from './maafwTaskChanges'
+import { collectOptionClosure } from './maafwGlobalOptions'
 import { findMaaFWCheckboxCountViolations, isMaaFWOptionActiveFor } from './maafwOptionValues'
 import { provideOptionDrafts } from './optionDrafts'
 import { useMaaFWAssets } from './queuePanel'
@@ -27,11 +28,12 @@ const t = panelTranslator(panel)
 const { disabled, run } = useOperationFeedback()
 const editors = provideOptionDrafts()
 const submitting = ref(false)
-const rows = ref(reviewRows(props.items, props.snapshot))
 const options = computed(() => new Map(props.preview.options.map(o => [o.name, o])))
+// 旧值要在所有资源包中查找，但控制器只能继承当前资源包实际提供的选项。
+const roots = props.preview.resources.find(item => item.name === props.resource)?.option ?? []
+const rows = ref(reviewRows(props.items, props.snapshot, collectOptionClosure(options.value, roots)))
 const resourceValues = computed(() => {
   const proposed = applyReview(props.snapshot, rows.value.filter(row => row.scope === 'resourceOptions'))
-  const roots = props.preview.resources.find(item => item.name === props.resource)?.option ?? []
   return taskFallbacks(proposed ?? props.snapshot, options.value, roots, [])
 })
 const unregister = panel.registerBeforeLeave?.(async () => false)
