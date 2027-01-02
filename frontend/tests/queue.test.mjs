@@ -18,9 +18,118 @@ registerHooks({
 const { optionDraftKey, retainDraftsForUnchangedFields } = await import(
   '../src/features/queue/optionDrafts.ts'
 )
-const { findMaaFWCheckboxCountViolations } = await import(
+const { splitOptions, keepSharedOptions, applyReview, taskFallbacks, reviewRows } = await import(
+  '../src/features/queue/scopedOptions.ts'
+)
+const { normalizeTaskSnapshot, duplicateMaaFWQueuedTask } = await import('../src/features/queue/maafwTaskSnapshot.ts')
+const { findMaaFWCheckboxCountViolations, effectiveMaaFWInputFieldValue } = await import(
   '../src/features/queue/maafwOptionValues.ts'
 )
+
+test('资源子选项只存一份，空队列和替换队列保留本账号设置', () => {
+  const preview = {
+    resources: [{ option: ['login'] }], controllers: [{ option: ['speed'] }],
+    options: [
+      { name: 'login', cases: [{ option: ['key'] }] },
+      { name: 'key', cases: [] }, { name: 'speed', cases: [] },
+    ],
+    tasks: [{ name: 'start' }, { name: 'daily' }, { name: 'own', option: ['speed'] }],
+  }
+  const old = {
+    taskOrder: ['start', 'daily', 'own'], taskChecked: {},
+    taskOptions: {
+      start: { key: { token: 'a' }, speed: { ms: '0' } },
+      daily: { key: { token: '' } }, own: { speed: { ms: '500' } },
+    },
+  }
+  const before = structuredClone(old)
+  const { legacy, taskOptions } = splitOptions(old, preview)
+  const rows = reviewRows([...legacy.values()], old, new Set(['login', 'key']))
+  assert.deepEqual(rows.map(r => r.selection), [undefined, 0])
+  assert.equal(applyReview(old, rows), undefined)
+  assert.deepEqual(old, before)
+  assert.equal(normalizeTaskSnapshot(old, preview).resourceOptions, undefined)
+  rows[0].selection = 0
+  const saved = applyReview({ ...old, taskOptions }, rows)
+  assert.deepEqual(saved.resourceOptions, { key: { token: 'a' } })
+  assert.deepEqual(saved.controllerOptions, { speed: { ms: '0' } })
+  assert.deepEqual(saved.taskOptions.own, old.taskOptions.own)
+  assert.deepEqual(saved.taskOptions.start, {})
+  assert.equal(splitOptions(saved, preview).legacy.size, 0)
+  const empty = normalizeTaskSnapshot({ ...saved, taskOrder: [] }, preview)
+  assert.deepEqual(keepSharedOptions(old, empty).resourceOptions, saved.resourceOptions)
+  assert.deepEqual(old, before)
+})
+
+test('改名或复制前从原始快照确认，项目移除旧任务也能选回未勾选的来源', () => {
+  const preview = {
+    resources: [{ option: ['speed'] }], controllers: [{ option: ['speed'] }],
+    options: [{ name: 'speed', cases: [] }], tasks: [{ name: 'daily' }],
+  }
+  const id = 'daily__MAS_DUP__2'
+  const raw = {
+    taskOrder: ['removed', id], taskChecked: { removed: false },
+    taskOptions: { removed: { speed: { ms: '10' } }, [id]: { speed: { ms: '20' } } },
+  }
+  const shown = normalizeTaskSnapshot(raw, preview, { keepMissing: true })
+  assert.deepEqual(shown.taskOrder, [id])
+  const old = splitOptions(raw, preview)
+  const hidden = splitOptions({ ...raw, taskOrder: [id], pendingSharedTaskIds: ['removed'] }, preview)
+  assert.deepEqual(hidden.legacy.get('speed').choices.map(c => c.value.ms).sort(), ['10', '20'])
+  const copy = duplicateMaaFWQueuedTask(shown, id, 'daily').snapshot
+  const rows = reviewRows([...old.legacy.values()], copy, new Set(['speed']))
+  assert.deepEqual(rows.map(row => row.selection), [undefined, 'default'])
+  const partial = { ...raw, resourceOptions: { speed: { ms: '30' } } }
+  const pending = reviewRows([...splitOptions(partial, preview).legacy.values()], partial, new Set(['speed']))
+  assert.deepEqual(pending.map(row => row.selection), [undefined])
+  pending[0].selection = 'default'
+  assert.deepEqual(applyReview(partial, pending).controllerOptions, {})
+  rows[0].selection = 0
+  const saved = applyReview({ ...copy, taskOptions: splitOptions(copy, preview).taskOptions }, rows)
+  assert.deepEqual(saved.resourceOptions.speed, { ms: '10' })
+  assert.deepEqual(saved.controllerOptions, {})
+  assert.deepEqual(saved.taskOrder, [id, 'daily'])
+  assert.deepEqual(saved.taskOptions, { [id]: {}, daily: {} })
+  assert.equal(splitOptions(saved, preview).legacy.size, 0)
+  assert.equal(saved.pendingSharedTaskIds, undefined)
+  rows[1].selection = 'custom'
+  rows[1].custom = { speed: { ms: '0' } }
+  assert.deepEqual(applyReview(saved, rows).controllerOptions.speed, { ms: '0' })
+  rows[0].selection = 'default'
+  assert.deepEqual(applyReview(saved, rows).resourceOptions, {})
+  assert.equal(raw.taskOptions.removed.speed.ms, '10')
+})
+
+test('只有其他资源包声明同名项时，控制器确认后保留原值', () => {
+  const speed = { ms: '50' }
+  const preview = {
+    resources: [{ option: [] }, { option: ['speed'] }], controllers: [{ option: ['speed'] }],
+    options: [{ name: 'speed', cases: [] }], tasks: [{ name: 'daily' }],
+  }
+  const raw = { taskOrder: ['daily'], taskOptions: { daily: { speed } } }
+  const { legacy, taskOptions } = splitOptions(raw, preview)
+  const rows = reviewRows([...legacy.values()], raw, new Set())
+  assert.equal(rows[1].inherit, false)
+  const saved = applyReview({ ...raw, taskOptions }, rows)
+  const options = new Map([['speed', preview.options[0]]])
+  assert.deepEqual(taskFallbacks(saved, options, [], ['speed']), { speed })
+  assert.deepEqual(saved.taskOptions.daily, {})
+})
+
+test('任务编辑使用当前资源和控制器的有效值，不把继承值写成局部覆盖', () => {
+  const options = new Map([['speed', { name: 'speed', cases: [] }]])
+  const snapshot = {
+    resourceOptions: { speed: { ms: '20' } },
+    controllerOptions: { speed: { ms: '0' } },
+    taskOptions: { daily: {} },
+  }
+  const shared = taskFallbacks(snapshot, options, ['speed'], ['speed'])
+  const input = { name: 'ms', pipelineType: 'int', default: '10' }
+  assert.equal(effectiveMaaFWInputFieldValue(input, shared.speed), '0')
+  assert.deepEqual(snapshot.taskOptions.daily, {})
+  assert.deepEqual(taskFallbacks(snapshot, options, ['speed'], []), snapshot.resourceOptions)
+  assert.deepEqual(taskFallbacks(snapshot, options, [], []), {})
+})
 const { buildMaaFWQueueReplacement, countMaaFWQueueReplacementImports, describeMaaFWQueueSource } =
   await import('../src/features/queue/maafwQueueSource.ts')
 const { markMaaFWTasksSeen, resolveMaaFWNewTaskNames } = await import(

@@ -41,6 +41,11 @@ export interface MaaFWTaskSnapshot {
    * taskOptions 里不再有它们。没设过任何全局选项时可以没有这个键（按默认值）。
    */
   globalOptions?: Record<string, MaaFWTaskOptionValue>
+  /** 按 PI 选项名保存，同一层里引用同一选项的资源或控制器共用。 */
+  resourceOptions?: Record<string, MaaFWTaskOptionValue>
+  controllerOptions?: Record<string, MaaFWTaskOptionValue>
+  /** 只读兼容旧快照中已经隐藏的来源，确认后不写回这些编号。 */
+  pendingSharedTaskIds?: string[]
   /** 用户给某一份实例起的显示名（只影响显示，不改任务 name）；没改过名的实例不在里面 */
   taskLabels?: Record<string, string>
   /**

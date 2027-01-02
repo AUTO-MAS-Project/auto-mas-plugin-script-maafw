@@ -127,8 +127,9 @@ async def test_built_panels_served_for_native_mount(monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("daily_region", ["A", "B"])
 async def test_shell_apply_returns_committed_queue_without_secrets(
-    monkeypatch, tmp_path
+    monkeypatch, tmp_path, daily_region
 ):
     """账号保存时双写全局选项，响应跟随实际快照，但不带账号密码及残留密文。"""
     monkeypatch.chdir(tmp_path)
@@ -143,9 +144,18 @@ async def test_shell_apply_returns_committed_queue_without_secrets(
             {
                 "interface_version": 2,
                 "name": "TestProject",
-                "task": [{"name": "Daily", "entry": "Daily"}],
+                "task": [
+                    {"name": "Daily", "entry": "Daily"},
+                    {"name": "Start", "entry": "Start"},
+                ],
                 "global_option": ["Login"],
+                "resource": [{"name": "A", "path": ["."], "option": ["Hub", "Region"]}],
                 "option": {
+                    "Region": {"type": "input", "inputs": [{"name": "server"}]},
+                    "Hub": {
+                        "type": "input",
+                        "inputs": [{"name": "code", "secret": True}],
+                    },
                     "Login": {
                         "type": "input",
                         "inputs": [
@@ -153,27 +163,45 @@ async def test_shell_apply_returns_committed_queue_without_secrets(
                             {"name": "password", "password": True},
                             {"name": "legacy"},
                         ],
-                    }
+                    },
                 },
             }
         ),
         encoding="utf-8",
     )
-    (instances / "daily.json").write_text(
-        json.dumps(
+
+    def write_instance(*servers):
+        items = [
             {
-                "InstanceName": "Morning",
-                "TaskItems": [{"name": "Daily", "default_check": True}],
+                "name": "Daily",
+                "default_check": True,
+                "option": [{"name": "Region", "data": {"server": server}}],
             }
-        ),
-        encoding="utf-8",
-    )
+            for server in servers
+        ]
+        (instances / "daily.json").write_text(
+            json.dumps({"InstanceName": "Morning", "TaskItems": items}),
+            encoding="utf-8",
+        )
+
+    write_instance("C")
     login = {
         "server": "A",
         "password": "mas-dpapi:test-secret",
         "legacy": "mas-dpapi:old-secret",
     }
-    original = json.dumps({"globalOptions": {"Login": login}})
+    resource = {"Hub": {"code": "mas-dpapi:resource-secret"}}
+    original = json.dumps(
+        {
+            "globalOptions": {"Login": login},
+            "resourceOptions": resource,
+            "taskOrder": ["Start", "Daily"],
+            "taskOptions": {
+                "Start": {"Region": {"server": "A"}},
+                "Daily": {"Region": {"server": daily_region}},
+            },
+        }
+    )
     user_uid, user = await Config.add_user(
         script_id, payload={"Task": {"TaskSnapshot": original}}
     )
@@ -191,19 +219,44 @@ async def test_shell_apply_returns_committed_queue_without_secrets(
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test"
     ) as client:
-        response = await client.post(
-            f"/api/plugin/{NAME}/maafw/shell-instances/apply",
-            json={
-                "scriptId": script_id,
-                "userId": str(user_uid),
-                "instanceId": "mfaa:daily",
-                "path": str(root),
-            },
+        url = f"/api/plugin/{NAME}/maafw/shell-instances/apply"
+        payload = {
+            "scriptId": script_id,
+            "userId": str(user_uid),
+            "instanceId": "mfaa:daily",
+            "path": str(root),
+        }
+        before = user.Task.TaskSnapshot
+        rejected = await client.post(url, json=payload)
+        assert not rejected.json()["data"]["result"]["success"]
+        assert "待处理" in rejected.json()["data"]["result"]["error"]
+        assert user.Task.TaskSnapshot == before
+        confirmed = json.loads(before)
+        confirmed["resourceOptions"]["Region"] = {"server": "A"}
+        await Config.update_user(
+            script_id, str(user_uid), {"Task": {"TaskSnapshot": json.dumps(confirmed)}}
         )
+        before = user.Task.TaskSnapshot
+        write_instance("C", "D")
+        rejected = await client.post(url, json=payload)
+        assert not rejected.json()["data"]["result"]["success"]
+        assert "Region" in rejected.json()["data"]["result"]["error"]
+        assert user.Task.TaskSnapshot == before
+        write_instance("C")
+        response = await client.post(url, json=payload)
+        after_import = user.Task.TaskSnapshot
+        write_instance("")
+        cleared = (await client.post(url, json=payload)).json()["data"]
+        assert cleared["result"]["success"]
+        assert cleared["snapshot"]["resourceOptions"]["Region"] == {"server": ""}
+        assert json.loads(user.Task.TaskSnapshot)["resourceOptions"] == {
+            **resource,
+            "Region": {"server": ""},
+        }
     assert response.status_code == response.json()["code"] == 200, response.text
     data = response.json()["data"]
     assert data["result"]["success"]
-    stored = json.loads(user.Task.TaskSnapshot)
+    stored = json.loads(after_import)
     assert data["result"]["importedTaskCount"] == len(stored["taskOrder"]) == 1
     assert (
         stored["globalOptions"]["Login"]
@@ -213,6 +266,14 @@ async def test_shell_apply_returns_committed_queue_without_secrets(
     public = {"server": "A", "password": "", "legacy": ""}
     assert data["snapshot"]["taskOptions"]["Daily"]["Login"] == public
     assert data["snapshot"]["globalOptions"]["Login"] == public
+    assert stored["resourceOptions"] == {**resource, "Region": {"server": "C"}}
+    assert "pendingSharedTaskIds" not in stored
+    assert "Region" not in stored["taskOptions"]["Daily"]
+    assert data["snapshot"]["resourceOptions"] == {
+        "Hub": {"code": ""},
+        "Region": {"server": "C"},
+    }
+    assert data["maskedScopes"] == {"resourceOptions": {"Hub": ["code"]}}
     assert "mas-dpapi:" not in response.text
     assert sorted(data["maskedGlobalInputs"]["Login"]) == ["legacy", "password"]
     assert data["info"] == {}

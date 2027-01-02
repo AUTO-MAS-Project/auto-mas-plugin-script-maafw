@@ -16,11 +16,15 @@ import {
   type MaaFWTaskInfo,
   type MaaFWTaskSnapshot,
 } from '../../shared/types'
-import MaaFWGlobalOptionsPanel from './MaaFWGlobalOptionsPanel.vue'
+import SharedOptionsReview from './SharedOptionsReview.vue'
+import ScopedOptionsBar from './ScopedOptionsBar.vue'
+import {
+  keepSharedOptions, splitOptions, taskFallbacks, type LegacyOption,
+  type MaskedScopes,
+} from './scopedOptions'
 import MaaFWNewBadge from './MaaFWNewBadge.vue'
 import MaaFWQueueContextBar from './MaaFWQueueContextBar.vue'
 import MaaFWQueueEmptyTemplates from './MaaFWQueueEmptyTemplates.vue'
-import MaaFWQueueGlobalOptionsRow from './MaaFWQueueGlobalOptionsRow.vue'
 import MaaFWQueueTaskRow from './MaaFWQueueTaskRow.vue'
 import MaaFWQueueTemplateModal from './MaaFWQueueTemplateModal.vue'
 import MaaFWTaskConfigPanel from './MaaFWTaskConfigPanel.vue'
@@ -33,7 +37,7 @@ import {
 } from './maafwAddTaskMenu'
 import { isMaaFWTaskActiveFor } from './maafwHiddenTasks'
 import { restoreMaaFWShellGlobalInputs } from './maafwGlobalOptions'
-import { findMaaFWCheckboxCountViolations, isMaaFWOptionActiveFor } from './maafwOptionValues'
+import { findMaaFWCheckboxCountViolations } from './maafwOptionValues'
 import {
   buildProjectPresetAppliedSnapshot,
   isPresetAvailableForController,
@@ -71,7 +75,9 @@ import {
   duplicateMaaFWQueuedTask,
   MAAFW_TASK_LABEL_MAX_LENGTH,
   maafwQueueEntryBaseName,
+  maafwQueueEntryTitle,
   normalizeTaskSnapshot,
+  parseTaskSnapshot,
   withMaaFWTaskLabel,
   type MaaFWQueueEntry,
 } from './maafwTaskSnapshot'
@@ -129,17 +135,17 @@ watch(sourceSnapshot, () => {
   importedSnapshot.value = undefined
 })
 
-const snapshot = computed(() =>
-  normalizeTaskSnapshot(
-    importedSnapshot.value ??
-      (typeof sourceSnapshot.value === 'string' ? sourceSnapshot.value : null),
-    preview.value,
-    { keepMissing: true }
-  )
+const original = computed<Partial<MaaFWTaskSnapshot>>(() => {
+  if (importedSnapshot.value) return importedSnapshot.value
+  return parseTaskSnapshot(typeof sourceSnapshot.value === 'string' ? sourceSnapshot.value : null) ?? {}
+})
+const snapshot = computed(() => normalizeTaskSnapshot(original.value, preview.value, { keepMissing: true }))
+// 待确认项必须取自原始快照。界面队列不包含旧版未勾选的任务。
+const legacy = computed(() =>
+  preview.value ? splitOptions(original.value, preview.value).legacy : new Map<string, LegacyOption>()
 )
 
 const selectedTaskId = ref('')
-const globalSelected = ref(false)
 const templateOpen = ref(false)
 
 const supportedControllers = computed(
@@ -150,6 +156,7 @@ const controller = computed(() => {
   return (
     controllers.find(item => item.name === context.value?.controller) ??
     (context.value?.preferAdb ? controllers.find(item => item.type === 'Adb') : undefined) ??
+    controllers.find(item => item.type === 'Adb' || item.type === 'Win32') ??
     controllers[0]
   )
 })
@@ -209,27 +216,13 @@ const selectedEntry = computed(() =>
 const selectedTask = computed(() =>
   selectedEntry.value?.missing === false ? selectedEntry.value.task : undefined
 )
-const showGlobalOptions = computed(() =>
-  preview.value?.globalOption.some(name => {
-    const option = optionMap.value.get(name)
-    return (
-      option &&
-      option.type !== 'hotkey' &&
-      isMaaFWOptionActiveFor(option, controllerName.value, resourceName.value)
-    )
-  })
-)
-const globalPanelActive = computed(() => globalSelected.value && showGlobalOptions.value)
-
 function selectTask(id: string) {
-  globalSelected.value = false
   selectedTaskId.value = id
 }
 
-watch([visibleOrder, showGlobalOptions], ([order, hasGlobalOptions]) => {
+watch(visibleOrder, order => {
   if (!order.includes(selectedTaskId.value)) {
     selectedTaskId.value = order[0] ?? ''
-    globalSelected.value = order.length === 0 && Boolean(hasGlobalOptions)
   }
 })
 
@@ -262,28 +255,29 @@ function canMove(index: number, offset: -1 | 1) {
   return Boolean(target && pretask(id) === pretask(target))
 }
 
-function optionNamesFor(task: MaaFWTaskInfo) {
-  return [
-    ...new Set(
-      task.entry === 'MXU_PRETASK'
-        ? task.option
-        : [...(resource.value?.option ?? []), ...(controller.value?.option ?? []), ...task.option]
-    ),
-  ]
-}
-
-const selectedOptions = computed(() =>
-  selectedTask.value ? optionNamesFor(selectedTask.value) : []
+const selectedOptions = computed(() => selectedTask.value?.option ?? [])
+const fallbacks = computed(() =>
+  taskFallbacks(
+    snapshot.value, optionMap.value, resource.value?.option ?? [], controller.value?.option ?? []
+  )
 )
+function taskLabel(id: string) {
+  const entry = orderedTasks.value.find(item => item.id === id)
+  if (!entry) return nameOf(id)
+  const { name, index } = maafwQueueEntryTitle(entry)
+  return index === null ? name : name + ' #' + index
+}
 const issueIds = computed(() => {
   const issues = new Set<string>()
   for (const id of visibleOrder.value) {
     const task = taskFor(id)
     if (!task || snapshot.value.taskChecked[id] === false) continue
     const violations = findMaaFWCheckboxCountViolations(
-      optionNamesFor(task),
+      task.option,
       optionMap.value,
-      snapshot.value.taskOptions[id],
+      pretask(id)
+        ? snapshot.value.taskOptions[id]
+        : { ...fallbacks.value, ...snapshot.value.taskOptions[id] },
       { controllerName: controllerName.value, resourceName: resourceName.value }
     )
     if (violations.length > 0) issues.add(id)
@@ -447,7 +441,50 @@ onMounted(async () => {
   loadingContext.value = false
 })
 
+// 仅在首次写入时暂停这次操作。确认后，队列改动与共享设置走同一次宿主提交。
+const review = shallowRef<{
+  items: LegacyOption[]
+  next: MaaFWTaskSnapshot
+  commit: (value: MaaFWTaskSnapshot) => Promise<void>
+  cancel: () => void
+}>()
+function cancelReview() {
+  review.value?.cancel()
+  review.value = undefined
+}
+let submittingReview = false
+watch([sourceSnapshot, preview], () => {
+  if (!submittingReview) cancelReview()
+})
+watch(() => panel.target.configUid, cancelReview)
+onUnmounted(cancelReview)
+
 async function save(next: MaaFWTaskSnapshot, preset = '') {
+  if (!preview.value || review.value) throw new DOMException('', 'AbortError')
+  const cleaned = splitOptions(next, preview.value)
+  const items = new Map([...cleaned.legacy, ...legacy.value])
+  const value = { ...next, taskOptions: cleaned.taskOptions }
+  if (!items.size) return commit(value, preset)
+  return new Promise<void>((resolve, reject) => {
+    review.value = {
+      items: [...items.values()],
+      next: value,
+      async commit(confirmed) {
+        submittingReview = true
+        try {
+          await commit(confirmed, preset)
+          review.value = undefined
+          resolve()
+        } finally {
+          submittingReview = false
+        }
+      },
+      cancel: () => reject(new DOMException('', 'AbortError')),
+    }
+  })
+}
+
+async function commit(next: MaaFWTaskSnapshot, preset: string) {
   const changes = [
     {
       group: 'Task',
@@ -523,8 +560,9 @@ function move(id: string, offset: -1 | 1) {
 }
 
 async function remove(id: string) {
+  const current = snapshot.value
   const next = normalizeTaskSnapshot(
-    { ...snapshot.value, taskOrder: snapshot.value.taskOrder.filter(item => item !== id) },
+    { ...current, taskOrder: current.taskOrder.filter(item => item !== id) },
     preview.value,
     { keepMissing: true }
   )
@@ -616,7 +654,13 @@ function applyPreset(name: string) {
       nameOf
     )
     await save(
-      { ...next, globalOptions: { ...snapshot.value.globalOptions, ...source.globalOptions } },
+      {
+        ...keepSharedOptions(
+          { ...next, resourceOptions: source.resourceOptions, controllerOptions: source.controllerOptions },
+          snapshot.value
+        ),
+        globalOptions: { ...snapshot.value.globalOptions, ...source.globalOptions },
+      },
       name
     )
     templateOpen.value = false
@@ -627,7 +671,11 @@ function applyPreset(name: string) {
 async function replaceQueue(source: MaaFWQueueSource) {
   const importedCount = countMaaFWQueueReplacementImports(source, snapshot.value, pretask)
   const next = buildMaaFWQueueReplacement(source, snapshot.value, pretask, passwords.value)
-  await save({ ...next, globalOptions: snapshot.value.globalOptions }, '')
+  const clean = preview.value ? { ...next, taskOptions: splitOptions(next, preview.value).taskOptions } : next
+  await save({
+    ...keepSharedOptions(clean, snapshot.value),
+    globalOptions: snapshot.value.globalOptions,
+  })
   selectTask(visibleOrder.value[0] ?? '')
   return importedCount
 }
@@ -677,7 +725,8 @@ watch(templateOpen, open => {
 
 function saveTemplate(name: string) {
   return run(() => {
-    const { taskOptions, taskLabels, taskChecked, taskSchedules } = snapshot.value
+    const { taskLabels, taskChecked, taskSchedules } = snapshot.value
+    const taskOptions = preview.value ? splitOptions(snapshot.value, preview.value).taskOptions : snapshot.value.taskOptions
     const next = buildMaaFWQueueTemplateSnapshot(
       draft.value.entries,
       taskOptions,
@@ -705,9 +754,19 @@ function deleteTemplate(name: string) {
   return run(() => updateTemplates(latest => removeMaaFWQueueTemplate(latest, name)))
 }
 
-function applyImportedSnapshot(value: MaaFWTaskSnapshot, maskedGlobalInputs: Record<string, string[]>) {
+function applyImportedSnapshot(
+  value: MaaFWTaskSnapshot,
+  maskedGlobalInputs: Record<string, string[]>,
+  maskedScopes?: MaskedScopes
+) {
   importedSnapshot.value = {
     ...value,
+    resourceOptions: restoreMaaFWShellGlobalInputs(
+      value.resourceOptions, snapshot.value.resourceOptions, maskedScopes?.resourceOptions
+    ),
+    controllerOptions: restoreMaaFWShellGlobalInputs(
+      value.controllerOptions, snapshot.value.controllerOptions, maskedScopes?.controllerOptions
+    ),
     globalOptions: restoreMaaFWShellGlobalInputs(
       value.globalOptions,
       snapshot.value.globalOptions,
@@ -720,11 +779,32 @@ function applyImportedSnapshot(value: MaaFWTaskSnapshot, maskedGlobalInputs: Rec
 
 <template>
   <div class="maafw-panel">
+    <SharedOptionsReview
+      v-if="review && preview"
+      :preview="preview"
+      :items="review.items"
+      :snapshot="review.next"
+      :task-label="taskLabel"
+      :controller="controllerName"
+      :resource="resourceName"
+      :commit="review.commit"
+      @cancel="cancelReview"
+    />
+    <ScopedOptionsBar
+      v-if="preview"
+      :preview="preview"
+      :controller="controller"
+      :resource="resource"
+      :snapshot="snapshot"
+      :legacy="legacy"
+      :save="save"
+    />
     <SectionCard variant="plain" :title="t('taskQueueConfiguration')">
       <template #actions>
         <a-space>
           <ShellQueueImportSection
             :ready="Boolean(preview)"
+            :needs-review="legacy.size > 0"
             :describe-source="describeSource"
             :replace-queue="replaceQueue"
             @imported="applyImportedSnapshot"
@@ -797,11 +877,6 @@ function applyImportedSnapshot(value: MaaFWTaskSnapshot, maskedGlobalInputs: Rec
               :resource="resource?.label || resourceName"
               :hidden-tasks="hiddenTaskNames"
             />
-            <MaaFWQueueGlobalOptionsRow
-              v-if="showGlobalOptions"
-              :selected="Boolean(globalPanelActive)"
-              @select="globalSelected = true"
-            />
             <MaaFWQueueEmptyTemplates
               v-if="!orderedTasks.length && (queueTemplates.length || presetTemplates.length)"
               :queue-templates="queueTemplates"
@@ -837,7 +912,7 @@ function applyImportedSnapshot(value: MaaFWTaskSnapshot, maskedGlobalInputs: Rec
                   <template #item="{ element, index }">
                     <MaaFWQueueTaskRow
                       :entry="element"
-                      :selected="!globalPanelActive && selectedTaskId === element.id"
+                      :selected="selectedTaskId === element.id"
                       :skipped="snapshot.taskChecked[element.id] === false"
                       :disabled="disabled"
                       :can-move-up="canMove(index, -1)"
@@ -875,21 +950,12 @@ function applyImportedSnapshot(value: MaaFWTaskSnapshot, maskedGlobalInputs: Rec
 
         <a-col :xs="24" :lg="15" class="task-option-column">
           <div class="column-header">{{ t('taskConfiguration') }}</div>
-          <MaaFWGlobalOptionsPanel
-            v-if="showGlobalOptions"
-            v-show="globalPanelActive"
-            :preview="preview"
-            :values="snapshot.globalOptions ?? {}"
-            :controller="controllerName"
-            :resource="resourceName"
-            :save="values => save({ ...snapshot, globalOptions: values })"
-          />
           <MaaFWTaskConfigPanel
-            v-show="!globalPanelActive"
             :preview="preview"
             :entry="selectedEntry"
             :snapshot="snapshot"
             :option-names="selectedOptions"
+            :fallbacks="selectedTask?.entry === 'MXU_PRETASK' ? {} : fallbacks"
             :controller="controllerName"
             :resource="resourceName"
             :save="save"

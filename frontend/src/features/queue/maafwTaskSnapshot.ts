@@ -229,7 +229,7 @@ export const normalizeTaskSnapshot = (
   const globalOptions = migrateMaaFWGlobalOptions(parsed, preview)
   const taskOptions = withoutMaaFWGlobalOnlyOptions(
     Object.fromEntries(
-      Object.entries(parsed.taskOptions || {}).filter(([taskId]) => queuedTaskIds.has(taskId))
+      Object.entries(parsed.taskOptions ?? {}).filter(([taskId]) => queuedTaskIds.has(taskId))
     ),
     preview
   )
@@ -238,6 +238,8 @@ export const normalizeTaskSnapshot = (
     taskOrder: queuedOrder,
     taskChecked,
     taskOptions,
+    ...(parsed.resourceOptions ? { resourceOptions: parsed.resourceOptions } : {}),
+    ...(parsed.controllerOptions ? { controllerOptions: parsed.controllerOptions } : {}),
     ...(keepUnchecked ? { keepUnchecked: true as const } : {}),
     ...(Object.keys(globalOptions).length > 0 ? { globalOptions } : {}),
     ...taskLabelsField(pickMaaFWTaskLabels(parsed.taskLabels, queuedTaskIds)),

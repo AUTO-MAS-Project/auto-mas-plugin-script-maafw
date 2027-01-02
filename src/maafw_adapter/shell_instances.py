@@ -83,6 +83,9 @@ from maafw_interface.interface.task_config import (
 )
 from pydantic import TypeAdapter
 
+from .scoped_options import names as option_names
+from .scoped_options import shared_names, split_options
+
 logger = get_logger("MFW 外壳配置导入")
 
 ShellSource = Literal["MFAAvalonia", "MXU", "MFW-PyQt6"]
@@ -143,6 +146,7 @@ class ShellImportPlan:
     recorded_global_options: dict[str, MaaFWTaskOptionValue] = field(
         default_factory=dict
     )
+    shared_conflicts: set[str] = field(default_factory=set)
 
 
 # ---------------------------------------------------------------------------
@@ -522,8 +526,8 @@ def plan_instance_import(
     """把一份实例换算成用户的任务快照，当前项目里对不上的任务 / 选项 / 取值记进 ``skipped``。
 
     选项值先换成 interface 预设的形状（case 名、case 名列表、``{输入名: 值}``），再交给
-    ``build_interface_preset_snapshot``——与「应用预设」同一条路：未导入的选项按项目默认值
-    补齐，同一任务在队列里多次出现展开成重复实例。结果只留队列里的任务，与账号页保存的
+    ``build_interface_preset_snapshot`` 展开重复实例。共享选项只取外壳实际记录的值，
+    缺省值由运行时补齐。结果只留队列里的任务，与账号页保存的
     快照同形。
 
     ``script_controller`` / ``script_resource`` 是脚本当前的控制方式与资源（interface 里的
@@ -565,39 +569,46 @@ def plan_instance_import(
         },
     }
     global_values_from_tasks: dict[str, MaaFWTaskOptionValue] = {}
+    groups = shared_names(interface)
+    # ResourceOptionItems 明确属于资源包。任务展开与空队列补写都只认这一个来源，
+    # 控制器即使声明了同名项，也不应因此得到一份独立覆盖。
+    groups["controllerOptions"] -= resource_shared.keys() & groups["resourceOptions"]
+    scoped = set().union(*groups.values())
 
     def collect_task_options(
         raw_options: Any,
         option_map: Mapping[str, MaaFWOption],
         prefix: str,
         *,
-        route_global: bool = False,
+        task: MaaFWTask | None = None,
     ) -> dict[str, MaaFWTaskOptionValue]:
         """一条任务自己的选项，叠在资源级选项上（任务自己记的优先）。
 
-        ``route_global``：任务里记着的、对这条任务只属于全局的选项（选项表里没有）不留在
+        普通任务里记着的、对这条任务只属于全局的选项（选项表里没有）不留在
         任务上，交给全局表；任务 / 资源 / 控制器自己也引用的照常是任务的值（PI 顺序叠在全局
         之上）。前置任务不走这条，它的选项一直只认自己声明的。
         """
 
         # 前置任务照旧也吃外壳全局表里的值（它没有全局层，选项只认自己的那份）
-        shared = (
-            task_shared_values
-            if route_global
-            else {**task_shared_values, **global_values}
+        shared = task_shared_values if task else {**task_shared_values, **global_values}
+        # 共享表里的值不能冒充同名的任务覆盖。只保留下面从该任务实际读到的覆盖值。
+        inherited = (
+            scoped & option_names(interface, task.option) if task and shared else set()
         )
-        values = {k: v for k, v in shared.items() if k in option_map}
+        values = {
+            k: v for k, v in shared.items() if k in option_map and k not in inherited
+        }
         own_values = _task_own_option_values(
             instance,
             raw_options,
-            {**global_option_map, **option_map} if route_global else option_map,
+            {**global_option_map, **option_map} if task else option_map,
             interface.option,
             prefix,
             labels,
             skipped,
         )
         for name, value in own_values.items():
-            if route_global and name not in option_map:
+            if task and name not in option_map:
                 global_values_from_tasks.setdefault(name, value)
             else:
                 values[name] = value
@@ -664,7 +675,7 @@ def plan_instance_import(
             shell_task.raw_options,
             option_maps.get(task_name, {}),
             f"「{task_label}」的选项",
-            route_global=True,
+            task=task,
         )
         preset_tasks.append(
             MaaFWPresetTask(name=task_name, enabled=True, option=values)
@@ -674,6 +685,8 @@ def plan_instance_import(
         interface,
         MaaFWPreset(name="__auto_mas_shell_import__", task=preset_tasks),
         task_option_maps=option_maps,
+        # 默认值会混入未填写的任务，造成虚假冲突或覆盖账号已有设置。
+        include_default_options=not any(groups.values()),
     )
     queued = [
         task_id for task_id in snapshot.taskOrder if snapshot.taskChecked.get(task_id)
@@ -690,20 +703,32 @@ def plan_instance_import(
         )
         queued = [*pretask_values, *queued]
     recorded_global_options = {**global_values_from_tasks, **global_values}
-    return ShellImportPlan(
-        snapshot={
+    conflicts: set[str] = set()
+    data = split_options(
+        {
             "taskOrder": queued,
             "taskChecked": {task_id: True for task_id in queued},
             "taskOptions": {task_id: task_options[task_id] for task_id in queued},
-            # 外壳没记的全局选项按项目默认值补齐，与任务选项同一口径
+            # 新建账号时，外壳没记的全局选项按项目默认值补齐。
             "globalOptions": normalize_global_options(
                 recorded_global_options, interface
             ),
         },
+        interface,
+        conflicts=conflicts,
+        import_groups=groups,
+    )
+    # 队列为空或所有任务都有同名自有选项时，外壳共享表仍然有效。
+    for key, names in groups.items():
+        for name in (names & task_shared_values.keys()) - conflicts:
+            data.setdefault(key, {}).setdefault(name, task_shared_values[name])
+    return ShellImportPlan(
+        snapshot=data,
         task_count=len(queued),
         # 同一个选项在嵌套分支里可能出现多次（MFW-PyQt6 的 branches），同样的跳过只记一次
         skipped=list(dict.fromkeys(skipped)),
         recorded_global_options=recorded_global_options,
+        shared_conflicts=conflicts,
     )
 
 

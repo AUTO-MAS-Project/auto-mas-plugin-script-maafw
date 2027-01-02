@@ -6,7 +6,17 @@
 
 通用 MFW 专项插件负责运行 `MaaFWConfig` 托管。项目接口统一使用 `/api/plugin/maafw_adapter/maafw` 前缀，提供项目检查 `/project/detect`、列出外壳实例 `/shell-instances`、导入账号 `/shell-instances/import` 和覆盖队列 `/shell-instances/apply`。列出实例和导入账号保留原有的 MCP 工具名。
 
-覆盖队列成功后，`data.snapshot` 返回账号提交后的队列，口令和密文显示为空串。`data.maskedGlobalInputs` 按选项名列出已隐藏的非空全局字段名。面板再次保存时从当前账号保留这些值，其他空串按用户清空处理。
+账号页在「任务队列配置」上方显示项目声明的全局、资源包和控制器设置。点开弹窗，保存后对当前账号生效。仅任务自己声明的选项留在右栏。资源包或控制器在同一层引用相同的选项名时共用该值。例如 MaaYuan 简中和繁中使用同一份连接码。
+
+旧账号在确认前仍按各任务原有的值运行。点击标有「待处理」的设置可以提前确认。首次保存任务配置时（包括改名、调整运行日和替换队列），会集中列出待确认项，包含旧版未勾选任务中保留的值。单一值会预填，多个不同的值可按来源选择。保存后与本次修改一起生效，取消则两者都不提交。
+
+控制器和资源包引用同一选项时，控制器默认沿用资源包的值。可以单独设置控制器的值，也可以点「沿用资源包」取消覆盖。
+
+外壳覆盖导入前，请先在账号中确认待处理项。导入会读取外壳共享表和任务中明确填写的共享设置，未填写的沿用本账号的值。如果外壳内有多个不同的值，且账号已保存该设置，导入会暂停，请先在外壳中统一该项。
+
+任务自己也声明了同名选项时，未单独设置的任务会显示当前继承值。修改其他选项不影响继承。跨账号导入队列和保存模板均不复制共享设置。旧版插件无法读取新增的共享设置，降级前请备份配置。
+
+覆盖队列成功后，`data.snapshot` 返回账号提交后的队列，口令和密文显示为空串。`data.maskedGlobalInputs` 和 `data.maskedScopes` 分别列出全局和其他共享设置中隐藏的非空字段名，供面板再次保存时保留当前账号的值。
 
 ## 依赖
 
@@ -40,9 +50,8 @@
 | 组件 | 接入时核对 |
 | --- | --- |
 | `MaaFWQueueChips` | 接收只读 `chips`，每项含 `id`、`label` 和可选 `invalid`。失效项继续显示。 |
-| `MaaFWQueueGlobalOptionsRow` | 接收 `selected`，发出 `select`。沿用 `queuePanelKey` 和共用的 `maafwQueueRow.css`。 |
+| `ScopedOptionsBar` | 按当前资源包和控制器筛选账号设置入口，弹窗复用 `TaskOptions` 编辑草稿。 |
 | `MaaFWOptionCaseLabel` | 接收 `caseItem: MaaFWOptionCaseInfo`，用 `useMaaFWAssets` 解析图标并处理加载失败。 |
-| `MaaFWGlobalOptionsPanel` | 把 `preview.globalOption`、选项值、控制器、资源和异步 `save` 传给 `TaskOptions`。禁用状态由 `TaskOptions` 读取所在页的操作反馈。 |
 | `MaaFWQueueCard` | 区分 `preset` 和 `template`，组合说明和任务标签。调用方通过 `actions` 插槽提供按钮及禁用条件。 |
 
 #### 中档适配调用签名

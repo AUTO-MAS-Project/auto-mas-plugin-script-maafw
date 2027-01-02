@@ -16,7 +16,7 @@ export type MaaFWMissingTaskSettingRow = { key: string; label: string; value: st
 
 const displayName = (item: { name: string; label?: string | null }) => item.label || item.name
 
-const describeValue = (
+export const describeValue = (
   value: MaaFWTaskOptionValue,
   option: MaaFWOptionInfo | undefined,
   t: PanelTranslator
@@ -31,7 +31,7 @@ const describeValue = (
       .map(([field, fieldValue]) => {
         const input = option?.inputs.find(item => item.name === field)
         const text =
-          input?.password || String(fieldValue).startsWith(SECRET_VALUE_PREFIX)
+          (input?.password && fieldValue !== '') || String(fieldValue).startsWith(SECRET_VALUE_PREFIX)
             ? MASKED_VALUE
             : String(fieldValue)
         return option && option.inputs.length <= 1

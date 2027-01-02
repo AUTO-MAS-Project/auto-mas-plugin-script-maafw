@@ -20,7 +20,11 @@
     <!-- 按项目在 interface 里声明的顺序平铺，不按控件类型重新分组 -->
     <template v-else>
       <div v-for="option in filteredOptions" :key="option.name" class="option-item">
-        <div class="option-label">
+        <div
+          v-if="option.type !== 'input' || option.icon || option.inputs.length !== 1 ||
+            getOptionLabel(option) !== getInputLabel(option.inputs[0])"
+          class="option-label"
+        >
           <img
             v-if="resolveMaaFWAssetUrl(option.icon)"
             :src="resolveMaaFWAssetUrl(option.icon)"
@@ -208,7 +212,7 @@
         <MaaFWOptionNotes :option="option" :value="getStoredValue(option)" />
 
         <div
-          v-for="nestedOptionNames in getActiveNestedOptionGroups(option)"
+          v-for="nestedOptionNames in singleOption ? [] : getActiveNestedOptionGroups(option)"
           :key="`${option.name}:${nestedOptionNames.join('|')}`"
           class="sub-options"
         >
@@ -216,6 +220,7 @@
             :names="nestedOptionNames"
             :options="options"
             :values="values"
+            :fallbacks="fallbacks"
             :controller="controller"
             :resource="resource"
             :lineage="[...lineage, option.name]"
@@ -281,10 +286,12 @@ const props = withDefaults(
     names: string[]
     options: MaaFWOptionInfo[]
     values: Record<string, MaaFWTaskOptionValue>
+    fallbacks?: Record<string, MaaFWTaskOptionValue>
     controller?: string
     resource?: string
     lineage?: string[]
     hideToolbar?: boolean
+    singleOption?: boolean
     save: (values: Record<string, MaaFWTaskOptionValue>) => Promise<void>
   }>(),
   {
@@ -306,9 +313,11 @@ const optionSearchQuery = ref('')
 const passwordDrafts = ref<Record<string, string>>({})
 // 数字 / 文本字段正在输入、还没提交的值，键同上；失焦 / 回车时提交。
 const inputDrafts = ref<Record<string, string>>({})
+// 渲染与输入校验使用实际生效值，保存时只合并显式编辑的选项，避免把继承值固定在任务上。
+const effectiveValues = computed(() => ({ ...props.fallbacks, ...props.values }))
 // 每次保存、配置恢复都会换一份选项值：正在输入的字段没被改动就留着草稿
 watch(
-  () => props.values,
+  effectiveValues,
   (next, previous) => {
     passwordDrafts.value = retainDraftsForUnchangedFields(passwordDrafts.value, previous, next)
     inputDrafts.value = retainDraftsForUnchangedFields(inputDrafts.value, previous, next)
@@ -380,7 +389,7 @@ const getDisplayCases = (option: MaaFWOptionInfo) => {
 // 显示的值与运行器同一口径（maafwOptionValues）：单选存的 case 已失效时按默认 case，
 // 输入字段没填时按项目默认值（字符串只认没存或空串，password 和特调声明的例外不回落）
 const getStoredValue = (option: MaaFWOptionInfo): MaaFWTaskOptionValue | undefined =>
-  props.values[option.name]
+  effectiveValues.value[option.name]
 
 const getStringValue = (option: MaaFWOptionInfo) =>
   resolveMaaFWChoiceValue(option, getStoredValue(option))
@@ -484,9 +493,12 @@ const isInputDraftUnchanged = (
   option: MaaFWOptionInfo,
   input: MaaFWOptionInputInfo,
   draft: string
-) =>
-  draft === getStoredInputText(option, input.name) ||
-  draft === effectiveMaaFWInputFieldValue(input, getStoredValue(option))
+) => {
+  // 在确认单中选了重新填写，即使输入项目默认值也要记为明确选择。
+  if (props.singleOption && !Object.hasOwn(props.values, option.name)) return false
+  return draft === getStoredInputText(option, input.name) ||
+    draft === effectiveMaaFWInputFieldValue(input, getStoredValue(option))
+}
 
 const commitInputDraft = (optionName: string, input: MaaFWOptionInputInfo) => {
   const key = inputDraftKey(optionName, input.name)
@@ -541,7 +553,7 @@ const dropPasswordDraft = (key: string) => {
 const getPasswordPlaceholder = (option: MaaFWOptionInfo, inputItem: MaaFWOptionInputInfo) =>
   getStoredInputText(option, inputItem.name)
     ? t('maafwPasswordSaved')
-    : inputItem.description || inputItem.name
+    : ''
 
 // 只在失焦 / 回车时提交：留空表示不改（已保存的值只有密文，不能拿来回填）；
 // 校验不过就把草稿留在框里等用户改。提交的是明文，后端落盘前加密。

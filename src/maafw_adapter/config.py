@@ -30,6 +30,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import warnings
 from copy import deepcopy
 from datetime import datetime
@@ -190,7 +191,7 @@ class MaaFWUserConfig(UserEntry):
         # 新队列的 keepUnchecked 标记随 JSON 原样保存；无标记的旧 false 实例仍隐藏。
         TaskSnapshot: JsonDictString = Field(
             default_factory=lambda: "{ }",
-            description="当前账号的任务快照，结构为 taskOrder/taskChecked/taskOptions/globalOptions， 可选 taskLabels（用户给某一份实例起的显示名，只影响界面显示）， 可选 taskSchedules（``{实例 id: {weekdays: [1..7]}}``，ISO 星期 1=周一，升序去重；只在本机今天的星期在其中时运行这一份，开跑建计划时判一次；七天全选即不限制、不写这一项，空表或非法值按不限制处理）； 除 globalOptions 外各键都是任务实例 id，同一个任务可以重复入队（见 MaaFWTaskSnapshot）； globalOptions 是全局选项的值，每个账号一份、所有任务共用。 空快照在账号新增、旧配置加载、项目就绪或运行前按项目预设或默认勾选的任务补齐。",
+            description="当前账号的任务快照，结构为 taskOrder/taskChecked/taskOptions/globalOptions/resourceOptions/controllerOptions， 可选 taskLabels（用户给某一份实例起的显示名，只影响界面显示）， 可选 taskSchedules（``{实例 id: {weekdays: [1..7]}}``，ISO 星期 1=周一，升序去重；只在本机今天的星期在其中时运行这一份，开跑建计划时判一次；七天全选即不限制、不写这一项，空表或非法值按不限制处理）； 任务相关表按任务实例 id 保存，同一个任务可以重复入队（见 MaaFWTaskSnapshot）； globalOptions、resourceOptions、controllerOptions 分别存放当前账号的全局、资源包、控制器选项，按项目声明的选项名共享。 空快照在账号新增、旧配置加载、项目就绪或运行前按项目预设或默认勾选的任务补齐。",
         )
 
     Task: TaskFields = Field(default_factory=TaskFields)
@@ -224,9 +225,7 @@ class MaaFWUserConfig(UserEntry):
                 await super().update(other, check_visibility=check_visibility)
             return
 
-        from maafw_interface.host.user_update import (
-            prepare_user_update as prepare_snapshot,
-        )
+        from .scoped_options import prepare_snapshot
 
         users = self.parent
         script = users.parent if users is not None else None
@@ -239,7 +238,12 @@ class MaaFWUserConfig(UserEntry):
             script.Info.Controller,
             script.Info.Resource,
         )
-        snapshot = await prepare_snapshot(script, snapshot=other.Task.TaskSnapshot)
+        snapshot = await asyncio.to_thread(
+            prepare_snapshot,
+            str(script.uid),
+            other.Task.TaskSnapshot,
+            previous=old_snapshot,
+        )
         async with config_manager.transaction():
             if (
                 self.deleted
@@ -495,7 +499,7 @@ class MaaFWConfig(ScriptEntry):
     class TaskFields(ConfigGroup):
         Templates: JsonListString = Field(
             default_factory=lambda: "[ ]",
-            description='账号页任务队列的自定义模板，同一托管的账号共用。JSON 列表，每项 ``{"name": 模板名, "snapshot": {taskOrder, taskChecked, taskOptions, taskLabels?, taskSchedules?}}``， 快照形状同账号的 Task.TaskSnapshot（键是任务实例 id），但不含受管任务、密码字段 与全局选项（globalOptions 归各账号自己）； 名称在托管内唯一。运行流程不读它，只由账号页套用到某个账号的队列。',
+            description='账号页任务队列的自定义模板，同一托管的账号共用。JSON 列表，每项 ``{"name": 模板名, "snapshot": {taskOrder, taskChecked, taskOptions, taskLabels?, taskSchedules?}}``， 快照形状同账号的 Task.TaskSnapshot（键是任务实例 id），但不含受管任务、密码字段 与账号共享选项（全局、资源包和控制器选项）； 名称在托管内唯一。运行流程不读它，只由账号页套用到某个账号的队列。',
         )
 
     Task: TaskFields = Field(default_factory=TaskFields)

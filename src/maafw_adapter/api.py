@@ -96,6 +96,10 @@ class MaaFWShellInstanceApplyData(BaseModel):
         default_factory=dict,
         description="全局选项名及其中被隐藏的非空字段名",
     )
+    maskedScopes: Dict[str, Dict[str, List[str]]] = Field(
+        default_factory=dict,
+        description="资源包和控制器选项中已隐藏的非空字段名，按作用域、选项名分组",
+    )
     info: Dict[str, Any] = Field(
         default_factory=dict,
         description="保留旧响应字段，默认留空，不回传账号信息",

@@ -14,16 +14,18 @@ import type {
 } from '../../shared/types'
 import MaaFWQueueChips from './MaaFWQueueChips.vue'
 import type { MaaFWQueueSource } from './maafwQueueSource'
+import type { MaskedScopes } from './scopedOptions'
 import { queuePanelKey } from './queuePanel'
 
 const props = defineProps<{
   ready: boolean
+  needsReview: boolean
   describeSource: (snapshot: MaaFWTaskSnapshot) => MaaFWQueueSource
   /** 替换当前队列，返回实际导入的任务数 */
   replaceQueue: (source: MaaFWQueueSource) => Promise<number>
 }>()
 const emit = defineEmits<{
-  imported: [snapshot: MaaFWTaskSnapshot, maskedGlobalInputs: Record<string, string[]>]
+  imported: [snapshot: MaaFWTaskSnapshot, maskedGlobalInputs: Record<string, string[]>, maskedScopes?: MaskedScopes]
 }>()
 
 const panel = inject(queuePanelKey)!
@@ -133,17 +135,19 @@ function apply() {
         const count = await props.replaceQueue(pickedUser.value)
         panel.notify('success', t('shellQueueImportDone', { count }))
       } else {
+        if (props.needsReview) throw new Error(t('resolveSharedFirst'))
         const { data } = await requestEditor<{
           data: {
             result: MaaFWShellInstanceImportItem | null
             snapshot: MaaFWTaskSnapshot | null
             maskedGlobalInputs: Record<string, string[]>
+            maskedScopes?: MaskedScopes
           }
         }>(panel, 'POST', '/shell/apply', { instance: picked.value, path: pickedDir.value })
         if (!data.result?.success || !data.snapshot) {
           throw new Error(data.result?.error || t('shellQueueImportFailed'))
         }
-        emit('imported', data.snapshot, data.maskedGlobalInputs)
+        emit('imported', data.snapshot, data.maskedGlobalInputs, data.maskedScopes)
         panel.notify(
           'success',
           t('shellQueueImportDone', { count: data.result.importedTaskCount ?? 0 })

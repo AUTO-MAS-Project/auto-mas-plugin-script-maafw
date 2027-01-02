@@ -177,6 +177,7 @@ from maafw_interface.runner.task_selection import (
     inspect_task_snapshot,
 )
 
+from .scoped_options import account_interface, expand_options, redaction_snapshot
 from .services import client as service_client
 
 logger = get_logger("MaaFW 插件自动代理")
@@ -706,7 +707,9 @@ class MaaFWPluginAutoProxyTask(AccountWorker):
     def _load_run_state_for_check(
         self,
     ) -> tuple[MaaFWInterface, MaaFWRunPlan, MaaFWRunPlan, str | None]:
-        interface_model = MaaFWInterfaceService().load(self.project_path)
+        interface_model = account_interface(
+            MaaFWInterfaceService().load(self.project_path)
+        )
         base_run_plan = self._build_run_plan(interface_model)
         run_plan = self._filter_period_once_tasks(base_run_plan)
 
@@ -754,6 +757,9 @@ class MaaFWPluginAutoProxyTask(AccountWorker):
         try:
             # 密码字段（PI v2.10.0）在配置里是密文，只在这份内存副本里解开交给计划；
             # 账号配置本身不动，运行后的整表写回也就写不出明文。
+            task_snapshot = expand_options(
+                task_snapshot, interface_model, controller_name, resource_name
+            )
             task_snapshot = open_task_snapshot(task_snapshot, interface_model)
             # 先只看快照：项目更新改了任务 name 后，队列里的旧 id 在归一化时就被滤掉了，改了
             # case 名的选项值会被静默换回默认值，建完计划分别记成跳过与提示。运行日按本机今天
@@ -927,7 +933,7 @@ class MaaFWPluginAutoProxyTask(AccountWorker):
         profile = self._adb_state.profile
         project_log_secrets = project_log_secret_variants(
             secrets,
-            script_task_snapshots(self.script_config),
+            [redaction_snapshot(s) for s in script_task_snapshots(self.script_config)],
             self.interface_model,
             DPAPI_SECRET_OPENER,
         )
@@ -1029,7 +1035,9 @@ class MaaFWPluginAutoProxyTask(AccountWorker):
         return run_secret_values(
             self.run_plan,
             self.interface_model,
-            user_task_snapshot(getattr(self, "cur_user_config", None)),
+            redaction_snapshot(
+                user_task_snapshot(getattr(self, "cur_user_config", None))
+            ),
             DPAPI_SECRET_OPENER,
         )
 
